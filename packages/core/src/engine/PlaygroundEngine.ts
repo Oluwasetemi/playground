@@ -10,12 +10,22 @@ import { EditorController } from '../editor/EditorController'
 import { PersistenceManager } from '../persistence/PersistenceManager'
 import { PreviewServer } from '../preview/PreviewServer'
 import { playgroundActions } from '../state/actions'
+import { $isPlatformSupported, checkPlatformSupport } from '../state/stores'
 import { TemplateCache } from '../template/TemplateCache'
 import { TemplateManager } from '../template/TemplateManager'
 import { TerminalController } from '../terminal/TerminalController'
 import { FileSystemManager } from '../webcontainer/FileSystemManager'
 import { WebContainerManager } from '../webcontainer/WebContainerManager'
 import { EventEmitter } from './EventEmitter'
+
+function isSafeSnapshotPath(path: string): boolean {
+  if (!path || !path.startsWith('/'))
+    return false
+  const segments = path.split('/').filter(Boolean)
+  if (segments.length === 0)
+    return false
+  return !segments.some(seg => seg === '..' || seg === 'node_modules' || seg === '.git')
+}
 
 export class PlaygroundEngine {
   private static templateCache = new TemplateCache({ ttl: 10 * 60 * 1000, maxSize: 15 })
@@ -36,9 +46,13 @@ export class PlaygroundEngine {
   private autoSaveSetupTimer: ReturnType<typeof setTimeout> | null = null
   private editorContainer: HTMLElement | null = null
   private editorInitialized: boolean = false
+  private eventHandlersAttached: boolean = false
+  private pendingSnapshotRestore: PlaygroundSnapshot | null = null
+  private currentLineNumbers: boolean
 
   constructor(options: PlaygroundOptions = {}) {
     this.options = options
+    this.currentLineNumbers = options.showLineNumbers !== false
     this.events = new EventEmitter<PlaygroundEvents>()
     this.webcontainerManager = new WebContainerManager(this.events, options.webcontainerAuth)
     // Create editor with specified type (defaults to codemirror)
@@ -55,48 +69,52 @@ export class PlaygroundEngine {
 
   async initialize(template: Template): Promise<void> {
     try {
+      checkPlatformSupport()
+      if (!$isPlatformSupported.get()) {
+        throw new Error('WebContainers are not supported on iOS or iPadOS')
+      }
+
+      this.setupEventHandlers()
+      this.stopAutoSave()
+
       this.setStatus('initializing')
       playgroundActions.setStatus('initializing')
 
-      // Use cached template if available
-      const cachedTemplate = PlaygroundEngine.templateCache.get(template.id)
-      const resolvedTemplate = cachedTemplate || template
+      // Cache latest template definition without returning stale cached content
+      PlaygroundEngine.templateCache.set(template.id, template)
+      playgroundActions.setTemplate(template)
 
-      // Cache for future use if not already cached
-      if (!cachedTemplate) {
-        PlaygroundEngine.templateCache.set(template.id, template)
-      }
-
-      playgroundActions.setTemplate(resolvedTemplate)
-
-      // CRITICAL: Clean filesystem BEFORE mounting new template to prevent file conflicts
+      // Clean existing filesystem before mounting new template to prevent file conflicts
       if (this.filesystemManager && this.webcontainerManager.getInstance()) {
-        console.warn('Cleaning existing filesystem before template mount...')
         await this.clearFileSystem()
       }
 
       this.currentTemplate = template
+      this.pendingSnapshotRestore = null
       this.persistence = new PersistenceManager(template.id)
 
       const webcontainer = await this.webcontainerManager.boot()
       playgroundActions.setBootStatus('booted')
 
+      this.filesystemManager?.destroy()
       this.filesystemManager = new FileSystemManager(webcontainer, this.events)
-      this.preview = new PreviewServer(webcontainer, this.events)
+      this.preview?.destroy()
+      this.preview = new PreviewServer(webcontainer, this.events, () => {
+        this.status = 'error'
+      })
       this.templateManager = new TemplateManager(webcontainer)
 
       await this.filesystemManager.mount(template.files)
       this.templateManager.updateCurrentState(template)
 
-      // Try to restore previous snapshot for THIS template (silent fail)
+      // Restore previous snapshot files for THIS template (tab restore is deferred until mountEditor)
       await this.loadSnapshot().catch(() => false)
 
       this.setStatus('installing')
       playgroundActions.setStatus('installing')
-      await this.installDependencies()
+      await this.installDependencies(template)
 
-      // Refresh file tree after npm install — package-lock.json and any other
-      // generated files are now on disk but weren't there during mount().
+      // Refresh file tree after npm install — package-lock.json and generated files are now on disk
       const fileTreeAfterInstall = await this.filesystemManager.getFileTree()
       this.events.emit('files:update', fileTreeAfterInstall)
       playgroundActions.setFiles(fileTreeAfterInstall)
@@ -107,22 +125,12 @@ export class PlaygroundEngine {
       }
       await this.preview.start(template.commands.dev)
 
-      this.setStatus('ready')
-      playgroundActions.setStatus('ready')
-
-      // Note: Entry file will be opened when editor is mounted via mountEditor()
-      // Don't try to open it here because editor may not be mounted yet
-
-      // Enable auto-save after everything is initialized
-      if (this.options.autoSave) {
-        // Delay auto-save until editor and other components are mounted
-        this.autoSaveSetupTimer = setTimeout(() => {
-          this.autoSaveSetupTimer = null
-          if (this.filesystemManager && this.currentTemplate) {
-            this.enableAutoSave()
-          }
-        }, 3000)
+      if (!this.preview.hasFailed()) {
+        this.setStatus('ready')
+        playgroundActions.setStatus('ready')
       }
+
+      this.scheduleAutoSave()
     }
     catch (error) {
       this.setStatus('error')
@@ -145,96 +153,82 @@ export class PlaygroundEngine {
 
     // Don't switch if already on this template
     if (this.currentTemplate.id === newTemplate.id) {
-      console.warn('Already on template:', newTemplate.id)
       return
     }
 
-    // eslint-disable-next-line no-console
-    console.time('Template switch')
+    const previousTemplate = this.currentTemplate
 
     try {
       this.setStatus('initializing')
       playgroundActions.setStatus('initializing')
 
-      // Step 1: Stop dev server BEFORE making filesystem changes so Vite isn't
-      // watching files while we overwrite them (prevents spurious config restarts).
-      console.warn('Stopping current dev server...')
+      // Flush pending edits and stop previous autosave before switching
+      this.editor.flushPendingChanges()
+      this.stopAutoSave()
+
+      // Save the outgoing template's snapshot when autosave is enabled
+      if (this.options.autoSave) {
+        await this.saveSnapshot().catch(() => undefined)
+      }
+
+      // Stop dev server before making filesystem changes
       await this.preview?.stop()
 
-      // Step 2: Compute file diff
+      // Diff live filesystem against target template so user edits don't leak across switches
       const diff = await this.templateManager.computeDiff(newTemplate)
-      console.warn('File diff:', {
-        added: diff.added.length,
-        modified: diff.modified.length,
-        removed: diff.removed.length,
-      })
-
-      // Step 3: Apply incremental changes
-      // eslint-disable-next-line no-console
-      console.time('Apply file diff')
       await this.templateManager.applyDiff(diff, newTemplate)
-      // eslint-disable-next-line no-console
-      console.timeEnd('Apply file diff')
-
-      // Invalidate file cache after filesystem changes
       this.filesystemManager.clearCache()
 
-      // Step 4: Handle dependency changes
       const depsChanged = this.templateManager.dependenciesChanged(
-        this.currentTemplate,
+        previousTemplate,
         newTemplate,
       )
 
-      // Step 4.5: Switch currentTemplate NOW so installDependencies hashes the
-      // new template's deps, not the old one (which would always match and skip).
-      const previousTemplate = this.currentTemplate
-      this.currentTemplate = newTemplate
-      this.persistence = new PersistenceManager(newTemplate.id)
-      this.templateManager.updateCurrentState(newTemplate)
-      this.persistence.clearSnapshot()
-
       if (depsChanged) {
-        console.warn('Dependencies changed, running npm install...')
+        // Invalidate hash so retry works if npm install fails
+        this.installedDependenciesHash = null
         this.setStatus('installing')
         playgroundActions.setStatus('installing')
-        await this.installDependencies()
+        await this.installDependencies(newTemplate)
       }
-      else {
-        console.warn('Dependencies unchanged, skipping npm install')
+      else if (
+        Object.keys(newTemplate.dependencies).length === 0
+        && Object.keys(newTemplate.devDependencies).length === 0
+      ) {
+        this.installedDependenciesHash = null
       }
 
-      // Step 5: Start dev server for new template
-      console.warn('Starting dev server for new template...')
+      // Commit target template state only after diff and dependency installation succeed
+      PlaygroundEngine.templateCache.set(newTemplate.id, newTemplate)
+      this.currentTemplate = newTemplate
+      this.pendingSnapshotRestore = null
+      this.persistence = new PersistenceManager(newTemplate.id)
+      this.templateManager.updateCurrentState(newTemplate)
+
+      // Restore target template's saved snapshot if one exists
+      await this.loadSnapshot().catch(() => false)
+
       if (this.preview) {
         await this.preview.start(newTemplate.commands.dev)
       }
 
-      // Step 6: Emit file tree (applyDiff already cleaned up old files — no extra validation needed)
       const fileTree = await this.filesystemManager.getFileTree()
       this.events.emit('files:update', fileTree)
       playgroundActions.setFiles(fileTree)
       playgroundActions.setTemplate(newTemplate)
 
-      // Step 7: Open the new template's entry file in the editor
-      if (newTemplate.entryFile) {
-        try {
-          const entryContent = await this.filesystemManager.readFile(newTemplate.entryFile)
-          await this.editor.openFile(newTemplate.entryFile, entryContent)
-        }
-        catch (error) {
-          console.error(`Failed to open entry file ${newTemplate.entryFile}:`, error)
-        }
+      if (this.editorInitialized) {
+        await this.restoreOrOpenInitialFile(newTemplate)
       }
 
-      this.setStatus('ready')
-      playgroundActions.setStatus('ready')
+      if (!this.preview?.hasFailed()) {
+        this.setStatus('ready')
+        playgroundActions.setStatus('ready')
+      }
 
-      // eslint-disable-next-line no-console
-      console.timeEnd('Template switch')
-      console.warn(`Switched from "${previousTemplate.id}" to "${newTemplate.id}"`)
+      this.scheduleAutoSave()
     }
     catch (error) {
-      console.error('Template switch failed:', error)
       this.setStatus('error')
       playgroundActions.setStatus('error')
       playgroundActions.setError(error as Error)
@@ -272,27 +266,17 @@ export class PlaygroundEngine {
   async mountEditor(container: HTMLElement): Promise<void> {
     this.editorContainer = container
 
-    // Only initialize once — re-mounts after template switches just open the new entry file.
-    // CodeMirrorEditor.initialize() appends a new view every call; calling it twice
-    // would stack two editors in the same container.
     if (!this.editorInitialized) {
       await this.editor.initialize(container, {
         theme: this.options.theme,
-        lineNumbers: this.options.showLineNumbers,
+        lineNumbers: this.currentLineNumbers,
         ...this.options.editorOptions,
       })
       this.editorInitialized = true
     }
 
     if (this.filesystemManager && this.currentTemplate) {
-      const entryFile = this.currentTemplate.entryFile
-      try {
-        const entryContent = await this.filesystemManager.readFile(entryFile)
-        await this.editor.openFile(entryFile, entryContent)
-      }
-      catch (error) {
-        console.error(`Failed to open entry file ${entryFile}:`, error)
-      }
+      await this.restoreOrOpenInitialFile(this.currentTemplate)
     }
   }
 
@@ -300,20 +284,42 @@ export class PlaygroundEngine {
     if (!this.editorContainer)
       return
 
-    const activeFile = this.editor.getActiveFile()
-    const content = this.editor.getContent()
-    const openTabs = this.editor.getOpenTabs()
+    this.editor.flushPendingChanges()
 
-    this.editor.destroy()
+    const previousEditor = this.editor
+    const activeFile = previousEditor.getActiveFile()
+    const content = previousEditor.getContent()
+    const openTabs = previousEditor.getOpenTabs()
+
+    // Ensure Monaco bundle is loadable before destroying the working editor
+    if (type === 'monaco') {
+      await import('../editor/MonacoEditor')
+    }
+
+    const nextEditor = new EditorController(this.events, type)
+    previousEditor.destroy()
+    this.editor = nextEditor
     this.editorInitialized = false
-    this.editor = new EditorController(this.events, type)
 
-    await this.editor.initialize(this.editorContainer, {
-      theme: this.options.theme,
-      lineNumbers: this.options.showLineNumbers,
-      ...this.options.editorOptions,
-    })
-    this.editorInitialized = true
+    try {
+      await this.editor.initialize(this.editorContainer, {
+        theme: this.options.theme,
+        lineNumbers: this.currentLineNumbers,
+        ...this.options.editorOptions,
+      })
+      this.editorInitialized = true
+    }
+    catch (error) {
+      // Restore a fresh codemirror editor if the new adapter fails to initialize
+      this.editor = new EditorController(this.events, previousEditor.getEditorType())
+      await this.editor.initialize(this.editorContainer, {
+        theme: this.options.theme,
+        lineNumbers: this.currentLineNumbers,
+        ...this.options.editorOptions,
+      })
+      this.editorInitialized = true
+      throw error
+    }
 
     // Restore previously open tabs, active file last so it ends up focused
     const tabsToRestore = openTabs.filter(t => t !== activeFile)
@@ -370,34 +376,24 @@ export class PlaygroundEngine {
 
     // Verify snapshot matches current template
     if (snapshot.templateId !== this.currentTemplate?.id) {
-      console.warn('Snapshot template mismatch, ignoring')
       return false
     }
 
-    // Only restore files that belong to the current template's expected paths
-    // to prevent stale data from a prior template version leaking in
-    const expectedPaths = this.templateManager
-      ? this.templateManager.getExpectedPaths(this.currentTemplate!)
-      : null
-
+    // Restore both template and user-created files while blocking unsafe paths
     await Promise.all(
       Object.entries(snapshot.files).map(([path, content]) => {
-        if (expectedPaths && !expectedPaths.has(path))
+        if (!isSafeSnapshotPath(path))
           return Promise.resolve()
         return this.filesystemManager!.writeFile(path, content, { silent: true })
       }),
     )
 
-    for (const tab of snapshot.openTabs) {
-      const content = snapshot.files[tab] || ''
-      await this.editor.openFile(tab, content)
+    if (!this.editorInitialized) {
+      this.pendingSnapshotRestore = snapshot
+      return true
     }
 
-    if (snapshot.activeFile) {
-      const content = snapshot.files[snapshot.activeFile] || ''
-      await this.editor.openFile(snapshot.activeFile, content)
-    }
-
+    await this.applySnapshotTabs(snapshot)
     return true
   }
 
@@ -413,6 +409,7 @@ export class PlaygroundEngine {
    * Toggle line numbers in the editor
    */
   setLineNumbers(show: boolean): void {
+    this.currentLineNumbers = show
     this.editor.setLineNumbers(show)
   }
 
@@ -514,22 +511,41 @@ export class PlaygroundEngine {
     }
 
     try {
-      // Remount original template files
-      await this.filesystemManager.mount(template.files)
+      this.editor.flushPendingChanges()
+      this.pendingSnapshotRestore = null
+      this.persistence.clearSnapshot()
+
+      await this.preview?.stop()
+
+      if (this.templateManager) {
+        const diff = await this.templateManager.computeDiff(template)
+        await this.templateManager.applyDiff(diff, template)
+        this.templateManager.updateCurrentState(template)
+      }
+      else {
+        await this.filesystemManager.mount(template.files)
+      }
+
+      this.filesystemManager.clearCache()
 
       // Refresh file tree
       const fileTree = await this.filesystemManager.getFileTree()
       this.events.emit('files:update', fileTree)
       playgroundActions.setFiles(fileTree)
 
-      // Reopen entry file
-      if (template.entryFile) {
+      // Reopen entry file when editor is mounted
+      if (template.entryFile && this.editorInitialized) {
         const content = await this.filesystemManager.readFile(template.entryFile)
         await this.editor.openFile(template.entryFile, content)
       }
 
-      // Clear persistence for this template (start fresh)
-      this.persistence.clearSnapshot()
+      if (this.preview) {
+        await this.preview.start(template.commands.dev)
+        if (!this.preview.hasFailed()) {
+          this.setStatus('ready')
+          playgroundActions.setStatus('ready')
+        }
+      }
     }
     catch (error) {
       console.error('Failed to reset to template:', error)
@@ -628,37 +644,34 @@ export class PlaygroundEngine {
   }
 
   async cleanup(): Promise<void> {
-    console.warn('Cleaning up playground engine...')
+    this.editor.flushPendingChanges()
+    this.stopAutoSave()
 
-    if (this.autoSaveSetupTimer !== null) {
-      clearTimeout(this.autoSaveSetupTimer)
-      this.autoSaveSetupTimer = null
-    }
-
-    this.persistence.disableAutoSave()
     this.editor.destroy()
     this.editorInitialized = false
     this.terminal.destroy()
     await this.preview?.stop()
     this.preview?.destroy()
-    await this.webcontainerManager.teardown()
 
     if (this.filesystemManager) {
       await this.clearFileSystem()
+      this.filesystemManager.destroy()
     }
 
+    await this.webcontainerManager.teardown()
+
     this.events.removeAllListeners()
+    this.eventHandlersAttached = false
 
     this.filesystemManager = null
     this.preview = null
     this.currentTemplate = null
+    this.pendingSnapshotRestore = null
     this.templateManager = null
     this.installedDependenciesHash = null
 
     // Reset stores
     playgroundActions.reset()
-
-    console.warn('Cleanup complete')
   }
 
   private async clearFileSystem(): Promise<void> {
@@ -689,22 +702,19 @@ export class PlaygroundEngine {
     }
   }
 
-  private async installDependencies(): Promise<void> {
-    if (!this.currentTemplate || (Object.keys(this.currentTemplate.dependencies).length === 0 && Object.keys(this.currentTemplate.devDependencies).length === 0)) {
-      console.warn('No dependencies to install')
+  private async installDependencies(template: Template): Promise<void> {
+    if (Object.keys(template.dependencies).length === 0 && Object.keys(template.devDependencies).length === 0) {
       return
     }
 
-    // Compute hash of current template dependencies (BOTH deps and devDeps)
-    // Sort keys to ensure insertion-order differences don't cause false cache misses
+    // Compute hash of target template dependencies (both deps and devDeps)
     const sortedStringify = (obj: Record<string, string>) =>
       JSON.stringify(obj, Object.keys(obj).sort())
-    const combinedHash = sortedStringify(this.currentTemplate.dependencies)
-      + sortedStringify(this.currentTemplate.devDependencies)
+    const combinedHash = sortedStringify(template.dependencies)
+      + sortedStringify(template.devDependencies)
 
     // Check if dependencies match what's already installed
     if (this.installedDependenciesHash === combinedHash) {
-      console.warn('Dependencies unchanged from previous install, skipping npm install')
       return
     }
 
@@ -714,55 +724,43 @@ export class PlaygroundEngine {
         throw new Error('WebContainer not initialized')
       }
 
-      // CRITICAL: Read existing package.json from mounted template files
-      let templatePackageJson: any = {}
+      // Read existing package.json from mounted template files and preserve all custom fields
+      let templatePackageJson: Record<string, unknown> = {}
       try {
         const content = await webcontainer.fs.readFile('/package.json', 'utf-8')
         templatePackageJson = JSON.parse(content)
-        console.warn('Found package.json from template:', templatePackageJson)
       }
       catch {
-        console.warn('No package.json in template, will create minimal one')
+        // Template has no package.json — build minimal one below
       }
 
-      // Merge template's package.json with additional dependencies
-      const packageJson = {
-        name: templatePackageJson.name || this.currentTemplate.id,
+      const packageJson: Record<string, unknown> = {
+        ...templatePackageJson,
+        name: templatePackageJson.name || template.id,
         version: templatePackageJson.version || '1.0.0',
-        type: templatePackageJson.type || 'module',
-        scripts: templatePackageJson.scripts || {},
+        scripts: (templatePackageJson.scripts as Record<string, string> | undefined) || {},
         dependencies: {
-          ...(templatePackageJson.dependencies || {}),
-          ...this.currentTemplate.dependencies,
+          ...((templatePackageJson.dependencies as Record<string, string> | undefined) || {}),
+          ...template.dependencies,
         },
         devDependencies: {
-          ...(templatePackageJson.devDependencies || {}),
-          ...this.currentTemplate.devDependencies,
+          ...((templatePackageJson.devDependencies as Record<string, string> | undefined) || {}),
+          ...template.devDependencies,
         },
       }
 
-      // Always write package.json before npm install
       await webcontainer.fs.writeFile('/package.json', JSON.stringify(packageJson, null, 2))
-      console.warn('Updated package.json with merged dependencies:', packageJson)
 
-      console.warn('Installing dependencies...', this.currentTemplate.dependencies)
-      // eslint-disable-next-line no-console
-      console.time('npm install')
-
-      // Use direct spawn without output piping for better error visibility
       const installProcess = await webcontainer.spawn('npm', ['install'])
 
       // Capture output for error reporting and emit to terminal
       let output = ''
       // eslint-disable-next-line ts/no-this-alias
       const self = this
-      installProcess.output.pipeTo(
+      const pipePromise = installProcess.output.pipeTo(
         new WritableStream({
           write(data) {
             output += data
-            if (data.trim()) {
-              console.warn('[npm]', data.trim())
-            }
             self.events.emit('process:output', {
               processId: 'npm-install',
               command: 'npm install',
@@ -772,12 +770,11 @@ export class PlaygroundEngine {
             })
           },
         }),
-      )
+      ).catch((err) => {
+        console.warn('[npm] output stream error:', err)
+      })
 
-      const exitCode = await installProcess.exit
-
-      // eslint-disable-next-line no-console
-      console.timeEnd('npm install')
+      const [exitCode] = await Promise.all([installProcess.exit, pipePromise])
 
       if (exitCode !== 0) {
         console.error('npm install failed. Output:', output)
@@ -796,7 +793,6 @@ export class PlaygroundEngine {
 
       // Cache successful installation
       this.installedDependenciesHash = combinedHash
-      console.warn('Dependencies installed successfully')
     }
     catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
@@ -806,8 +802,12 @@ export class PlaygroundEngine {
   }
 
   private setupEventHandlers(): void {
+    if (this.eventHandlersAttached)
+      return
+    this.eventHandlersAttached = true
+
     this.events.on('file:change', async (path, content) => {
-      if (path && path === this.editor.getActiveFile() && !path.endsWith('/')) {
+      if (path && !path.endsWith('/')) {
         try {
           await this.updateFile(path, content)
         }
@@ -823,8 +823,29 @@ export class PlaygroundEngine {
     this.events.emit('status:change', status)
   }
 
+  private scheduleAutoSave(): void {
+    if (!this.options.autoSave)
+      return
+    this.stopAutoSave()
+    this.autoSaveSetupTimer = setTimeout(() => {
+      this.autoSaveSetupTimer = null
+      if (this.filesystemManager && this.currentTemplate) {
+        this.enableAutoSave()
+      }
+    }, 3000)
+  }
+
+  private stopAutoSave(): void {
+    if (this.autoSaveSetupTimer !== null) {
+      clearTimeout(this.autoSaveSetupTimer)
+      this.autoSaveSetupTimer = null
+    }
+    this.persistence.disableAutoSave()
+  }
+
   private enableAutoSave(): void {
-    this.persistence.enableAutoSave(
+    const activePersistence = this.persistence
+    activePersistence.enableAutoSave(
       async () => {
         if (!this.filesystemManager || !this.currentTemplate) {
           throw new Error('Cannot auto-save: playground not fully initialized')
@@ -843,8 +864,34 @@ export class PlaygroundEngine {
     )
   }
 
-  /**
-   * Flatten file tree to array of paths
-   * Used for validation after template switching
-   */
+  private async restoreOrOpenInitialFile(template: Template): Promise<void> {
+    if (this.pendingSnapshotRestore && this.pendingSnapshotRestore.templateId === template.id) {
+      const snapshot = this.pendingSnapshotRestore
+      this.pendingSnapshotRestore = null
+      await this.applySnapshotTabs(snapshot)
+      return
+    }
+
+    if (template.entryFile && this.filesystemManager && this.editor.getActiveFile() !== template.entryFile) {
+      try {
+        const entryContent = await this.filesystemManager.readFile(template.entryFile)
+        await this.editor.openFile(template.entryFile, entryContent)
+      }
+      catch (error) {
+        console.error(`Failed to open entry file ${template.entryFile}:`, error)
+      }
+    }
+  }
+
+  private async applySnapshotTabs(snapshot: PlaygroundSnapshot): Promise<void> {
+    for (const tab of snapshot.openTabs) {
+      if (!isSafeSnapshotPath(tab) || !(tab in snapshot.files))
+        continue
+      await this.editor.openFile(tab, snapshot.files[tab])
+    }
+
+    if (snapshot.activeFile && isSafeSnapshotPath(snapshot.activeFile) && snapshot.activeFile in snapshot.files) {
+      await this.editor.openFile(snapshot.activeFile, snapshot.files[snapshot.activeFile])
+    }
+  }
 }

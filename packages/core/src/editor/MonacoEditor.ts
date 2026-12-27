@@ -7,6 +7,48 @@ type Monaco = typeof import('monaco-editor')
 type IStandaloneCodeEditor = import('monaco-editor').editor.IStandaloneCodeEditor
 type ITextModel = import('monaco-editor').editor.ITextModel
 
+const MONACO_CDN_VERSION = '0.52.2'
+const workerBlobUrls = new Set<string>()
+
+function createCdnWorker(label: string): Worker {
+  const cdnBase = `https://cdn.jsdelivr.net/npm/monaco-editor@${MONACO_CDN_VERSION}/min/vs`
+
+  let workerUrl: string
+
+  switch (label) {
+    case 'json':
+      workerUrl = `${cdnBase}/language/json/json.worker.js`
+      break
+    case 'css':
+    case 'scss':
+    case 'less':
+      workerUrl = `${cdnBase}/language/css/css.worker.js`
+      break
+    case 'html':
+    case 'handlebars':
+    case 'razor':
+      workerUrl = `${cdnBase}/language/html/html.worker.js`
+      break
+    case 'typescript':
+    case 'javascript':
+      workerUrl = `${cdnBase}/language/typescript/ts.worker.js`
+      break
+    default:
+      workerUrl = `${cdnBase}/editor/editor.worker.js`
+  }
+
+  const blob = new Blob([`importScripts('${workerUrl}');`], { type: 'application/javascript' })
+  const objectUrl = URL.createObjectURL(blob)
+  workerBlobUrls.add(objectUrl)
+  const worker = new Worker(objectUrl)
+  setTimeout(() => {
+    if (workerBlobUrls.delete(objectUrl)) {
+      URL.revokeObjectURL(objectUrl)
+    }
+  }, 1000)
+  return worker
+}
+
 /**
  * Monaco Editor implementation
  * Provides a powerful, VS Code-like editing experience
@@ -20,8 +62,12 @@ export class MonacoEditor implements EditorAdapter {
   private models: Map<string, ITextModel> = new Map()
   private theme: 'light' | 'dark' = 'dark'
   private showLineNumbers: boolean = true
-  private updateTimeout: number | null = null
+  private updateTimeout: ReturnType<typeof setTimeout> | null = null
+  private pendingEdit: { path: string, content: string } | null = null
   private resizeObserver: ResizeObserver | null = null
+  private layoutRafId: number | null = null
+  private layoutTimeouts: Array<ReturnType<typeof setTimeout>> = []
+  private suppressChangeEvents = false
 
   constructor(events: EventEmitter<PlaygroundEvents>) {
     this.events = events
@@ -86,7 +132,9 @@ export class MonacoEditor implements EditorAdapter {
 
     // Listen for content changes
     this.editor.onDidChangeModelContent(() => {
-      this.handleContentChange()
+      if (!this.suppressChangeEvents) {
+        this.handleContentChange()
+      }
     })
 
     // Handle resize
@@ -96,21 +144,20 @@ export class MonacoEditor implements EditorAdapter {
     this.resizeObserver.observe(container)
 
     // Force initial layout after a frame to ensure container has dimensions
-    requestAnimationFrame(() => {
+    this.layoutRafId = requestAnimationFrame(() => {
+      this.layoutRafId = null
       this.editor?.layout()
       monaco.editor.remeasureFonts()
     })
 
     // Additional layout and font remeasure after styles are fully loaded
-    setTimeout(() => {
-      this.editor?.layout()
-      monaco.editor.remeasureFonts()
-    }, 100)
-
-    setTimeout(() => {
-      this.editor?.layout()
-      monaco.editor.remeasureFonts()
-    }, 1000)
+    for (const delay of [100, 1000]) {
+      const id = setTimeout(() => {
+        this.editor?.layout()
+        monaco.editor.remeasureFonts()
+      }, delay)
+      this.layoutTimeouts.push(id)
+    }
   }
 
   /**
@@ -193,45 +240,10 @@ export class MonacoEditor implements EditorAdapter {
         }
         catch {
           // Fallback to CDN workers if Vite imports fail
-          return this.createCdnWorker(label)
+          return createCdnWorker(label)
         }
       },
     }
-  }
-
-  /**
-   * Create a worker using CDN as fallback
-   */
-  private createCdnWorker(label: string): Worker {
-    const cdnBase = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.0/min/vs'
-
-    let workerUrl: string
-
-    switch (label) {
-      case 'json':
-        workerUrl = `${cdnBase}/language/json/json.worker.js`
-        break
-      case 'css':
-      case 'scss':
-      case 'less':
-        workerUrl = `${cdnBase}/language/css/css.worker.js`
-        break
-      case 'html':
-      case 'handlebars':
-      case 'razor':
-        workerUrl = `${cdnBase}/language/html/html.worker.js`
-        break
-      case 'typescript':
-      case 'javascript':
-        workerUrl = `${cdnBase}/language/typescript/ts.worker.js`
-        break
-      default:
-        workerUrl = `${cdnBase}/editor/editor.worker.js`
-    }
-
-    // Create a blob worker that imports from CDN
-    const blob = new Blob([`importScripts('${workerUrl}');`], { type: 'application/javascript' })
-    return new Worker(URL.createObjectURL(blob))
   }
 
   /**
@@ -287,30 +299,36 @@ export class MonacoEditor implements EditorAdapter {
       throw new Error('Editor not initialized')
     }
 
+    // Flush any pending debounced edit for the previous file BEFORE switching
+    this.flushPendingChanges()
+
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`
     this.activeFile = path
     this.openTabs.add(path)
 
     // Get or create model for this file
     let model = this.models.get(path)
     const language = this.getLanguageFromPath(path)
-    const uri = this.monaco.Uri.parse(`file://${path}`)
+    const uri = this.monaco.Uri.file(normalizedPath)
 
     if (!model) {
-      // Check if model already exists (might have been created elsewhere)
       model = this.monaco.editor.getModel(uri) ?? undefined
 
       if (!model) {
         model = this.monaco.editor.createModel(content, language, uri)
-        this.models.set(path, model)
       }
-      else {
-        // Update existing model content
+      this.models.set(path, model)
+    }
+
+    // Only update model text if it actually differs, preserving undo stack
+    if (model.getValue() !== content) {
+      this.suppressChangeEvents = true
+      try {
         model.setValue(content)
       }
-    }
-    else {
-      // Update content if model exists
-      model.setValue(content)
+      finally {
+        this.suppressChangeEvents = false
+      }
     }
 
     // Set the model on the editor
@@ -351,6 +369,9 @@ export class MonacoEditor implements EditorAdapter {
   }
 
   closeTab(path: string): void {
+    if (this.activeFile === path) {
+      this.flushPendingChanges()
+    }
     this.openTabs.delete(path)
 
     // Dispose the model
@@ -381,10 +402,31 @@ export class MonacoEditor implements EditorAdapter {
     this.editor?.focus()
   }
 
-  destroy(): void {
-    if (this.updateTimeout) {
+  flushPendingChanges(): void {
+    if (this.updateTimeout !== null) {
       clearTimeout(this.updateTimeout)
+      this.updateTimeout = null
     }
+    if (this.pendingEdit) {
+      const { path, content } = this.pendingEdit
+      this.pendingEdit = null
+      if (path) {
+        this.events.emit('file:change', path, content)
+      }
+    }
+  }
+
+  destroy(): void {
+    this.flushPendingChanges()
+
+    if (this.layoutRafId !== null) {
+      cancelAnimationFrame(this.layoutRafId)
+      this.layoutRafId = null
+    }
+    for (const id of this.layoutTimeouts) {
+      clearTimeout(id)
+    }
+    this.layoutTimeouts = []
 
     // Disconnect resize observer
     if (this.resizeObserver) {
@@ -404,6 +446,12 @@ export class MonacoEditor implements EditorAdapter {
       this.editor = null
     }
 
+    for (const url of workerBlobUrls) {
+      URL.revokeObjectURL(url)
+    }
+    workerBlobUrls.clear()
+
+    this.activeFile = ''
     this.openTabs.clear()
   }
 
@@ -436,13 +484,22 @@ export class MonacoEditor implements EditorAdapter {
   }
 
   private handleContentChange(): void {
-    if (this.updateTimeout) {
+    if (!this.activeFile)
+      return
+
+    this.pendingEdit = { path: this.activeFile, content: this.getContent() }
+
+    if (this.updateTimeout !== null) {
       clearTimeout(this.updateTimeout)
     }
 
-    this.updateTimeout = window.setTimeout(() => {
-      const content = this.getContent()
-      this.events.emit('file:change', this.activeFile, content)
+    this.updateTimeout = setTimeout(() => {
+      this.updateTimeout = null
+      if (this.pendingEdit) {
+        const { path, content } = this.pendingEdit
+        this.pendingEdit = null
+        this.events.emit('file:change', path, content)
+      }
     }, 300)
   }
 
@@ -479,4 +536,3 @@ export class MonacoEditor implements EditorAdapter {
     return languageMap[ext || ''] || 'plaintext'
   }
 }
-

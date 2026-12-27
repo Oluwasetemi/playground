@@ -69,8 +69,8 @@ function readStored(key: string | undefined, fallback: number): number {
 }
 
 const size = ref(readStored(
-  props.storageKey ? `${props.storageKey}${isMobile.value ? '-mobile' : ''}` : undefined,
-  isMobile.value ? props.mobileInitialSize : props.initialSize,
+  effectiveStorageKey.value,
+  props.responsive && isMobile.value ? props.mobileInitialSize : props.initialSize,
 ))
 
 // Sync size when orientation switches
@@ -115,39 +115,67 @@ function handleTouchStart(e: TouchEvent) {
   document.addEventListener('touchend', onEnd)
 }
 
-function onMouseMove(e: MouseEvent) {
-  if (!containerRef.value || !dragStart)
-    return
-  const rect = containerRef.value.getBoundingClientRect()
-  const containerSize = isHorizontal.value ? rect.width : rect.height
-  const delta = (isHorizontal.value ? e.clientX : e.clientY) - dragStart.position
-  const newSize = clamp(dragStart.size + (delta / containerSize) * 100)
-  size.value = newSize
-  emit('resize', newSize)
-}
-
-function onTouchMove(e: TouchEvent) {
-  if (!containerRef.value || !dragStart)
-    return
-  const touch = e.touches[0]
-  const rect = containerRef.value.getBoundingClientRect()
-  const containerSize = isHorizontal.value ? rect.width : rect.height
-  const delta = (isHorizontal.value ? touch.clientX : touch.clientY) - dragStart.position
-  const newSize = clamp(dragStart.size + (delta / containerSize) * 100)
-  size.value = newSize
-  emit('resize', newSize)
-}
-
-function onEnd() {
-  isDragging.value = false
-  dragStart = null
-  const finalSize = size.value
+function persistSize(finalSize: number) {
   if (effectiveStorageKey.value) {
     try {
       localStorage.setItem(effectiveStorageKey.value, finalSize.toString())
     }
     catch { /* sandboxed */ }
   }
+}
+
+function handleKeyDown(e: KeyboardEvent) {
+  const step = e.shiftKey ? 10 : 2
+  let nextSize: number | null = null
+  if ((isHorizontal.value && e.key === 'ArrowLeft') || (!isHorizontal.value && e.key === 'ArrowUp')) {
+    nextSize = clamp(size.value - step)
+  }
+  else if ((isHorizontal.value && e.key === 'ArrowRight') || (!isHorizontal.value && e.key === 'ArrowDown')) {
+    nextSize = clamp(size.value + step)
+  }
+  else if (e.key === 'Home') {
+    nextSize = props.minSize
+  }
+  else if (e.key === 'End') {
+    nextSize = props.maxSize
+  }
+
+  if (nextSize !== null) {
+    e.preventDefault()
+    size.value = nextSize
+    persistSize(nextSize)
+    emit('resize', nextSize)
+    emit('resizeEnd', nextSize)
+  }
+}
+
+function updateFromPosition(position: number) {
+  if (!containerRef.value || !dragStart)
+    return
+  const rect = containerRef.value.getBoundingClientRect()
+  const containerSize = isHorizontal.value ? rect.width : rect.height
+  if (containerSize <= 0)
+    return
+  const delta = position - dragStart.position
+  const newSize = clamp(dragStart.size + (delta / containerSize) * 100)
+  size.value = newSize
+  emit('resize', newSize)
+}
+
+function onMouseMove(e: MouseEvent) {
+  updateFromPosition(isHorizontal.value ? e.clientX : e.clientY)
+}
+
+function onTouchMove(e: TouchEvent) {
+  const touch = e.touches[0]
+  updateFromPosition(isHorizontal.value ? touch.clientX : touch.clientY)
+}
+
+function onEnd() {
+  isDragging.value = false
+  dragStart = null
+  const finalSize = size.value
+  persistSize(finalSize)
   emit('resizeEnd', finalSize)
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onEnd)
@@ -213,6 +241,7 @@ const resizerStyle = computed<CSSProperties>(() => ({
       tabindex="0"
       @mousedown="handleMouseDown"
       @touchstart="handleTouchStart"
+      @keydown="handleKeyDown"
     >
       <div class="resizable-panel-resizer-line" />
     </div>

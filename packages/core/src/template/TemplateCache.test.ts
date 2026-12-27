@@ -133,7 +133,7 @@ describe('templateCache', () => {
   })
 
   describe('maxSize enforcement', () => {
-    it('should remove oldest entry when maxSize is exceeded', () => {
+    it('should remove least recently used entry when maxSize is exceeded', () => {
       cache.set('template1', createMockTemplate('template1'))
       vi.advanceTimersByTime(100)
 
@@ -143,14 +143,37 @@ describe('templateCache', () => {
       cache.set('template3', createMockTemplate('template3'))
       vi.advanceTimersByTime(100)
 
-      // This should remove template1 (oldest)
+      // Touch template1 so template2 becomes least recently used
+      expect(cache.get('template1')).not.toBeNull()
+
       cache.set('template4', createMockTemplate('template4'))
 
-      expect(cache.has('template1')).toBe(false)
-      expect(cache.has('template2')).toBe(true)
+      expect(cache.has('template1')).toBe(true)
+      expect(cache.has('template2')).toBe(false)
       expect(cache.has('template3')).toBe(true)
       expect(cache.has('template4')).toBe(true)
       expect(cache.getStats().size).toBe(3)
+    })
+
+    it('should not evict another entry when updating an existing key at maxSize', () => {
+      cache.set('template1', createMockTemplate('template1'))
+      cache.set('template2', createMockTemplate('template2'))
+      cache.set('template3', createMockTemplate('template3'))
+
+      cache.set('template2', createMockTemplate('template2-updated'))
+
+      expect(cache.getStats().size).toBe(3)
+      expect(cache.has('template1')).toBe(true)
+      expect(cache.get('template2')?.name).toBe('Template template2-updated')
+      expect(cache.has('template3')).toBe(true)
+    })
+
+    it('should not store entries when maxSize is 0 or negative', () => {
+      const zeroCache = new TemplateCache({ maxSize: 0 })
+      zeroCache.set('react', createMockTemplate('react'))
+
+      expect(zeroCache.getStats().size).toBe(0)
+      expect(zeroCache.get('react')).toBeNull()
     })
   })
 

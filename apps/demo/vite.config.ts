@@ -16,11 +16,14 @@ export default defineConfig({
     // Resolve workspace packages from their TypeScript source so Vite
     // compiles them directly — this avoids stale pre-bundled cache entries
     // that persist even after rebuilding the packages' dist/ directories.
-    alias: {
-      '@setemiojo/playground-core': path.resolve(__dirname, '../../packages/core/src/index.ts'),
-      '@setemiojo/playground-react': path.resolve(__dirname, '../../packages/react/src/index.ts'),
-      '@setemiojo/playground-templates': path.resolve(__dirname, '../../packages/templates/src/index.ts'),
-    },
+    // Use array form so specific /styles subpaths match before package entry aliases
+    alias: [
+      { find: '@setemiojo/playground-core/styles', replacement: path.resolve(__dirname, '../../packages/core/src/styles/playground.css') },
+      { find: '@setemiojo/playground-react/styles', replacement: path.resolve(__dirname, '../../packages/react/src/styles/playground.css') },
+      { find: '@setemiojo/playground-core', replacement: path.resolve(__dirname, '../../packages/core/src/index.ts') },
+      { find: '@setemiojo/playground-react', replacement: path.resolve(__dirname, '../../packages/react/src/index.ts') },
+      { find: '@setemiojo/playground-templates', replacement: path.resolve(__dirname, '../../packages/templates/src/index.ts') },
+    ],
   },
   optimizeDeps: {
     // Workspace packages are now resolved from source via alias above;

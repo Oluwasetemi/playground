@@ -69,6 +69,7 @@ const templateOptions = [
         <button
           class="layout-toggle-btn" :class="[direction === 'vertical' ? 'active' : '']"
           :title="direction === 'horizontal' ? 'Switch to vertical layout' : 'Switch to horizontal layout'"
+          :aria-label="direction === 'horizontal' ? 'Switch to vertical layout' : 'Switch to horizontal layout'"
           @click="direction = direction === 'horizontal' ? 'vertical' : 'horizontal'"
         >
           <svg v-if="direction === 'horizontal'" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">

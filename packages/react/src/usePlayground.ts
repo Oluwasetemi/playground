@@ -9,17 +9,32 @@ import {
 } from '@setemiojo/playground-core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+function formatConsoleArg(arg: unknown): string {
+  if (arg instanceof Error)
+    return arg.stack ? `${arg.message}\n${arg.stack}` : arg.message
+  if (typeof arg === 'object' && arg !== null) {
+    try {
+      return JSON.stringify(arg, null, 2)
+    }
+    catch {
+      return String(arg)
+    }
+  }
+  return String(arg)
+}
+
 export function usePlayground(template: Template, options?: PlaygroundOptions) {
   const engineRef = useRef<PlaygroundEngine | null>(null)
   const previousTemplateId = useRef<string | null>(null)
   const initializingRef = useRef(false)
+  const unmountedRef = useRef(false)
   const templateRef = useRef<Template>(template)
 
   const status = useStore($playgroundStatus)
   const files = useStore($files)
   const previewUrl = useStore($previewUrl)
 
-  const [showLineNumbers, setShowLineNumbers] = useState(true)
+  const [showLineNumbers, setShowLineNumbers] = useState(options?.showLineNumbers ?? true)
   const [consoleMessages, setConsoleMessages] = useState<ConsoleMessage[]>([])
   const [terminalMessages, setTerminalMessages] = useState<TerminalMessage[]>([])
 
@@ -36,18 +51,26 @@ export function usePlayground(template: Template, options?: PlaygroundOptions) {
       const engine = new PlaygroundEngine(options)
       engineRef.current = engine
       initializingRef.current = true
+      previousTemplateId.current = template.id
 
       engine.initialize(template)
-        .then(() => { initializingRef.current = false })
+        .then(() => {
+          initializingRef.current = false
+          if (unmountedRef.current && engineRef.current === engine) {
+            engine.cleanup()
+            engineRef.current = null
+          }
+        })
         .catch((error: Error) => {
           console.error('Failed to initialize playground:', error)
           initializingRef.current = false
+          if (unmountedRef.current && engineRef.current === engine) {
+            engine.cleanup()
+            engineRef.current = null
+          }
         })
-
-      previousTemplateId.current = template.id
     }
     else if (previousTemplateId.current !== template.id) {
-      console.warn(`Template change detected: ${previousTemplateId.current} -> ${template.id}`)
       // Clear console and terminal on template switch
       setConsoleMessages([])
       setTerminalMessages([])
@@ -64,11 +87,14 @@ export function usePlayground(template: Template, options?: PlaygroundOptions) {
     const engine = engineRef.current!
     const unsubscribeError = engine.on('error', (error) => {
       console.error('Playground error:', error)
-      setConsoleMessages(prev => [...prev, {
-        type: 'error',
-        text: error.message,
-        timestamp: Date.now(),
-      }])
+      setConsoleMessages((prev) => {
+        const next = [...prev, {
+          type: 'error' as const,
+          text: error.message,
+          timestamp: Date.now(),
+        }]
+        return next.length > 500 ? next.slice(-500) : next
+      })
     })
     const unsubscribeConsole = engine.on('console:message', (message: { type: string, args: any[] }) => {
       if (message.type === 'clear') {
@@ -78,9 +104,7 @@ export function usePlayground(template: Template, options?: PlaygroundOptions) {
       setConsoleMessages((prev) => {
         const next = [...prev, {
           type: message.type as 'log' | 'error' | 'warn' | 'info',
-          text: message.args.map(arg =>
-            typeof arg === 'object' ? JSON.stringify(arg, null, 2) : String(arg),
-          ).join(' '),
+          text: message.args.map(formatConsoleArg).join(' '),
           timestamp: Date.now(),
         }]
         return next.length > 500 ? next.slice(-500) : next
@@ -109,9 +133,11 @@ export function usePlayground(template: Template, options?: PlaygroundOptions) {
   // Empty deps means this cleanup runs once, when the Playground unmounts.
   // It never fires on template switches, so switchTemplate() can't be aborted.
   useEffect(() => {
+    unmountedRef.current = false
     return () => {
+      unmountedRef.current = true
       if (initializingRef.current) {
-        console.warn('Skipping engine cleanup - initialization still in progress')
+        // Deferred cleanup runs when the in-flight initialize() settles
         return
       }
       const engine = engineRef.current

@@ -9,7 +9,7 @@ import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
 import { markdown } from '@codemirror/lang-markdown'
-import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState } from '@codemirror/state'
 import { oneDark } from '@codemirror/theme-one-dark'
@@ -23,8 +23,11 @@ export class CodeMirrorEditor implements EditorAdapter {
   private events: EventEmitter<PlaygroundEvents>
   private activeFile: string = ''
   private openTabs: Set<string> = new Set()
+  private states: Map<string, EditorState> = new Map()
+  private baseExtensions: Extension[] = []
   private theme: 'light' | 'dark' = 'dark'
-  private updateTimeout: number | null = null
+  private updateTimeout: ReturnType<typeof setTimeout> | null = null
+  private pendingEdit: { path: string, content: string } | null = null
   private lineNumbersCompartment: Compartment
   private themeCompartment: Compartment
   private languageCompartment: Compartment
@@ -40,6 +43,14 @@ export class CodeMirrorEditor implements EditorAdapter {
   async initialize(container: HTMLElement, options: EditorOptions = {}): Promise<void> {
     this.theme = options.theme || 'dark'
     this.showLineNumbers = options.lineNumbers !== false
+
+    // Idempotent re-attach if view already exists
+    if (this.view) {
+      if (this.view.dom.parentElement !== container) {
+        container.appendChild(this.view.dom)
+      }
+      return
+    }
 
     const extensions: Extension[] = [
       this.lineNumbersCompartment.of(this.showLineNumbers ? lineNumbers() : []),
@@ -67,10 +78,19 @@ export class CodeMirrorEditor implements EditorAdapter {
       this.themeCompartment.of(this.theme === 'dark' ? oneDark : []),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
-          this.handleContentChange()
+          this.handleContentChange(update.state.doc.toString())
         }
       }),
     ]
+
+    if (options.tabSize && options.tabSize > 0) {
+      extensions.push(EditorState.tabSize.of(options.tabSize))
+      extensions.push(indentUnit.of(' '.repeat(options.tabSize)))
+    }
+
+    if (options.wordWrap && options.wordWrap !== 'off') {
+      extensions.push(EditorView.lineWrapping)
+    }
 
     // Apply font settings if provided
     if (options.fontSize || options.fontFamily) {
@@ -89,9 +109,11 @@ export class CodeMirrorEditor implements EditorAdapter {
       extensions.push(EditorState.readOnly.of(true))
     }
 
+    this.baseExtensions = extensions
+
     const state = EditorState.create({
       doc: '',
-      extensions,
+      extensions: this.baseExtensions,
     })
 
     this.view = new EditorView({
@@ -105,23 +127,60 @@ export class CodeMirrorEditor implements EditorAdapter {
       throw new Error('Editor not initialized')
     }
 
+    // Flush any pending debounced edit for the previous file BEFORE switching
+    this.flushPendingChanges()
+
+    // Save the current file's EditorState (including undo history)
+    if (this.activeFile && this.activeFile !== path) {
+      this.states.set(this.activeFile, this.view.state)
+    }
+
     this.activeFile = path
     this.openTabs.add(path)
 
-    // Update language based on file extension
     const languageExtension = this.getLanguageExtension(path)
-    this.view.dispatch({
-      effects: this.languageCompartment.reconfigure(languageExtension),
-    })
+    const existingState = this.states.get(path)
 
-    // Update content
-    this.view.dispatch({
-      changes: {
-        from: 0,
-        to: this.view.state.doc.length,
-        insert: content,
-      },
-    })
+    if (existingState) {
+      this.view.setState(existingState)
+      if (this.view.state.doc.toString() !== content) {
+        this.view.dispatch({
+          changes: {
+            from: 0,
+            to: this.view.state.doc.length,
+            insert: content,
+          },
+          effects: [
+            this.languageCompartment.reconfigure(languageExtension),
+            this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
+            this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
+          ],
+        })
+      }
+      else {
+        this.view.dispatch({
+          effects: [
+            this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
+            this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
+          ],
+        })
+      }
+    }
+    else {
+      const nextState = EditorState.create({
+        doc: content,
+        extensions: this.baseExtensions,
+      })
+      this.view.setState(nextState)
+      this.view.dispatch({
+        effects: [
+          this.languageCompartment.reconfigure(languageExtension),
+          this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
+          this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
+        ],
+      })
+      this.states.set(path, this.view.state)
+    }
   }
 
   getContent(): string {
@@ -152,14 +211,18 @@ export class CodeMirrorEditor implements EditorAdapter {
   }
 
   closeTab(path: string): void {
+    if (this.activeFile === path) {
+      this.flushPendingChanges()
+    }
     this.openTabs.delete(path)
+    this.states.delete(path)
   }
 
   setLineNumbers(show: boolean): void {
+    this.showLineNumbers = show
     if (!this.view)
       return
 
-    this.showLineNumbers = show
     this.view.dispatch({
       effects: this.lineNumbersCompartment.reconfigure(
         show ? lineNumbers() : [],
@@ -172,10 +235,10 @@ export class CodeMirrorEditor implements EditorAdapter {
   }
 
   setTheme(theme: 'light' | 'dark'): void {
+    this.theme = theme
     if (!this.view)
       return
 
-    this.theme = theme
     this.view.dispatch({
       effects: this.themeCompartment.reconfigure(
         theme === 'dark' ? oneDark : [],
@@ -187,25 +250,49 @@ export class CodeMirrorEditor implements EditorAdapter {
     this.view?.focus()
   }
 
-  destroy(): void {
-    if (this.updateTimeout) {
+  flushPendingChanges(): void {
+    if (this.updateTimeout !== null) {
       clearTimeout(this.updateTimeout)
+      this.updateTimeout = null
     }
+    if (this.pendingEdit) {
+      const { path, content } = this.pendingEdit
+      this.pendingEdit = null
+      if (path) {
+        this.events.emit('file:change', path, content)
+      }
+    }
+  }
+
+  destroy(): void {
+    this.flushPendingChanges()
     if (this.view) {
       this.view.destroy()
       this.view = null
     }
+    this.activeFile = ''
     this.openTabs.clear()
+    this.states.clear()
   }
 
-  private handleContentChange(): void {
-    if (this.updateTimeout) {
+  private handleContentChange(content: string): void {
+    if (!this.activeFile)
+      return
+
+    // Snapshot path and content immediately so switching files never loses edits
+    this.pendingEdit = { path: this.activeFile, content }
+
+    if (this.updateTimeout !== null) {
       clearTimeout(this.updateTimeout)
     }
 
-    this.updateTimeout = window.setTimeout(() => {
-      const content = this.getContent()
-      this.events.emit('file:change', this.activeFile, content)
+    this.updateTimeout = setTimeout(() => {
+      this.updateTimeout = null
+      if (this.pendingEdit) {
+        const { path, content: nextContent } = this.pendingEdit
+        this.pendingEdit = null
+        this.events.emit('file:change', path, nextContent)
+      }
     }, 300)
   }
 
@@ -232,14 +319,20 @@ export class CodeMirrorEditor implements EditorAdapter {
         return json()
       case 'html':
       case 'htm':
+      case 'xml':
         return html()
       case 'css':
+      case 'scss':
+      case 'less':
         return css()
       case 'md':
       case 'markdown':
         return markdown()
+      case 'vue':
+      case 'svelte':
+      case 'astro':
       default:
-        // Default to JSX/TSX for unknown files
+        // Safe fallback for SFC/unknown files (avoids @codemirror/lang-vue/@lezer mismatch)
         return javascript({ jsx: true, typescript: true })
     }
   }

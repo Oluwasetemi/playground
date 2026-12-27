@@ -83,6 +83,10 @@ export class EditorController implements EditorAdapter {
     this.adapter.focus?.()
   }
 
+  flushPendingChanges(): void {
+    this.adapter.flushPendingChanges?.()
+  }
+
   destroy(): void {
     this.adapter.destroy()
   }

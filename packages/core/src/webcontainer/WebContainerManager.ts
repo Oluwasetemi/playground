@@ -12,6 +12,7 @@ export class WebContainerManager {
   private static instance: WebContainer | null = null
   private static bootPromise: Promise<WebContainer> | null = null
   private static authInitiated = false
+  private static processSeq = 0
 
   private events: EventEmitter<PlaygroundEvents>
   private processes: Map<string, WebContainerProcess> = new Map()
@@ -27,23 +28,14 @@ export class WebContainerManager {
           scope: authConfig.scope || '',
         })
         WebContainerManager.authInitiated = true
-        console.warn('WebContainer auth initialized')
       }
       catch (error) {
         console.warn('WebContainer auth initialization failed:', error)
-        console.warn('Continuing without auth - may have limited functionality')
       }
     }
   }
 
-  static async preboot(): Promise<void> {
-    if (!WebContainerManager.bootPromise && !WebContainerManager.instance) {
-      WebContainerManager.bootPromise = WebContainer.boot()
-      WebContainerManager.instance = await WebContainerManager.bootPromise
-    }
-  }
-
-  async boot(): Promise<WebContainer> {
+  private static async bootShared(): Promise<WebContainer> {
     if (WebContainerManager.instance) {
       return WebContainerManager.instance
     }
@@ -52,17 +44,33 @@ export class WebContainerManager {
       return WebContainerManager.bootPromise
     }
 
+    const promise = WebContainer.boot()
+    WebContainerManager.bootPromise = promise
+
     try {
-      WebContainerManager.bootPromise = WebContainer.boot()
-      WebContainerManager.instance = await WebContainerManager.bootPromise
-      return WebContainerManager.instance
+      const instance = await promise
+      // Only publish instance if this boot was not superseded/torn down
+      if (WebContainerManager.bootPromise === promise) {
+        WebContainerManager.instance = instance
+      }
+      return instance
     }
     catch (error) {
-      WebContainerManager.bootPromise = null
+      if (WebContainerManager.bootPromise === promise) {
+        WebContainerManager.bootPromise = null
+      }
       throw new Error(
         `Failed to boot WebContainer: ${error instanceof Error ? error.message : 'Unknown error'}`,
       )
     }
+  }
+
+  static async preboot(): Promise<void> {
+    await WebContainerManager.bootShared()
+  }
+
+  async boot(): Promise<WebContainer> {
+    return WebContainerManager.bootShared()
   }
 
   getInstance(): WebContainer | null {
@@ -82,7 +90,7 @@ export class WebContainerManager {
     const instance = await this.boot()
     const process = await instance.spawn(command, args, options)
 
-    const processId = `${command}-${Date.now()}`
+    const processId = `${command}-${Date.now()}-${++WebContainerManager.processSeq}`
     this.processes.set(processId, process)
 
     const emitOutput = (type: 'stdout' | 'stderr', data: string) => {
@@ -99,7 +107,11 @@ export class WebContainerManager {
       new WritableStream({
         write: data => emitOutput('stdout', data),
       }),
-    )
+    ).catch((error) => {
+      if (this.processes.has(processId)) {
+        emitOutput('stderr', `Output stream error for "${command}": ${error instanceof Error ? error.message : String(error)}`)
+      }
+    })
 
     process.exit.then((code: number) => {
       this.processes.delete(processId)
@@ -112,11 +124,11 @@ export class WebContainerManager {
   }
 
   async killAll(): Promise<void> {
-    const killPromises = Array.from(this.processes.values()).map(process =>
-      process.kill(),
-    )
-    await Promise.all(killPromises)
+    const processes = Array.from(this.processes.values())
     this.processes.clear()
+    for (const process of processes) {
+      process.kill()
+    }
   }
 
   onServerReady(callback: (port: number, url: string) => void): () => void {
@@ -131,10 +143,23 @@ export class WebContainerManager {
 
   async teardown(): Promise<void> {
     await this.killAll()
-    if (WebContainerManager.instance) {
-      await WebContainerManager.instance.teardown()
-      WebContainerManager.instance = null
-      WebContainerManager.bootPromise = null
+    const pendingBoot = WebContainerManager.bootPromise
+    if (pendingBoot && !WebContainerManager.instance) {
+      try {
+        await pendingBoot
+      }
+      catch {
+        WebContainerManager.bootPromise = null
+        return
+      }
+    }
+    const instance = WebContainerManager.instance
+    if (instance) {
+      await instance.teardown()
+      if (WebContainerManager.instance === instance) {
+        WebContainerManager.instance = null
+        WebContainerManager.bootPromise = null
+      }
     }
   }
 }

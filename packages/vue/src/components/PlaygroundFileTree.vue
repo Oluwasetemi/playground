@@ -43,7 +43,6 @@ const visibleFiles = computed(() => filterHidden(files.value as readonly FileNod
         v-else
         :key="node.path"
         :node="node"
-        :hidden-files="hiddenFiles"
         @file-click="openFile"
       />
     </div>

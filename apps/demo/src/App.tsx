@@ -22,7 +22,7 @@ import {
   vueTemplate,
 } from '@setemiojo/playground-templates'
 import { useState } from 'react'
-import './playground.css'
+import '@setemiojo/playground-react/styles'
 import './App.css'
 
 const templates: Record<string, Template> = {
@@ -99,6 +99,7 @@ export default function App() {
 
   const getTitle = () => {
     const titles: Record<string, string> = {
+      'vanilla': 'Vanilla Playground',
       'react': 'React Playground',
       'react-eslint': 'React + ESLint Playground',
       'vue': 'Vue Playground',

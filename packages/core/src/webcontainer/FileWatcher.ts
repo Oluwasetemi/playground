@@ -1,18 +1,18 @@
 import type { WebContainer } from '@webcontainer/api'
 import type { EventEmitter } from '../engine/EventEmitter'
 import type { PlaygroundEvents } from '../engine/types'
+import type { DebouncedFunction } from '../utils/debounce'
 import { debounce } from '../utils/debounce'
 
 /**
- * FileWatcher monitors filesystem changes and emits debounced events.
- * Based on TutorialKit's file watching pattern with 150ms debounce.
+ * FileWatcher tracks watched paths and emits debounced notifications for
+ * writes reported via notifyChange() (does not attach native FS watchers).
  */
 export class FileWatcher {
   private events: EventEmitter<PlaygroundEvents>
   private watchedPaths: Set<string> = new Set()
   private debounceMs: number
-
-  private debouncers: Map<string, (content: string) => void> = new Map()
+  private debouncers: Map<string, DebouncedFunction<(content: string) => void>> = new Map()
 
   constructor(
     _webcontainer: WebContainer,
@@ -38,8 +38,11 @@ export class FileWatcher {
    */
   unwatch(path: string): void {
     this.watchedPaths.delete(path)
-    console.warn(`Stopped watching: ${path}`)
-    this.debouncers.delete(path)
+    const debouncer = this.debouncers.get(path)
+    if (debouncer) {
+      debouncer.cancel()
+      this.debouncers.delete(path)
+    }
   }
 
   /**
@@ -53,9 +56,9 @@ export class FileWatcher {
   }
 
   /**
-   * Retrieves or create a debounced emitter specific to this file path
+   * Retrieves or creates a debounced emitter specific to this file path
    */
-  private getDebouncer(path: string): (content: string) => void {
+  private getDebouncer(path: string): DebouncedFunction<(content: string) => void> {
     if (!this.debouncers.has(path)) {
       const debouncedFn = debounce((fileContent: string) => {
         this.events.emit('file:change', path, fileContent)
@@ -89,9 +92,12 @@ export class FileWatcher {
   }
 
   /**
-   * Clear all watched paths
+   * Clear all watched paths and cancel pending debounced emissions
    */
   clearAll(): void {
+    for (const debouncer of this.debouncers.values()) {
+      debouncer.cancel()
+    }
     this.watchedPaths.clear()
     this.debouncers.clear()
   }

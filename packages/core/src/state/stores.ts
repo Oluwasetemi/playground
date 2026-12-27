@@ -44,7 +44,7 @@ export const $isPlatformSupported = atom<boolean>(true)
  * iOS and iPadOS are not supported
  */
 export function checkPlatformSupport(): void {
-  if (typeof navigator !== 'undefined') {
+  if (typeof navigator !== 'undefined' && typeof document !== 'undefined') {
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
     const isIPadOS = navigator.userAgent.includes('Mac') && 'ontouchend' in document
 

@@ -28,6 +28,7 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "tsc && vite build",
+    "lint": "eslint src",
     "clean": "rm -rf dist"
   },
   "peerDependencies": {

@@ -70,9 +70,8 @@ export const playgroundActions = {
   },
 
   removeFileContent(path: string): void {
-    const current = $fileContents.get()
-    delete current[path]
-    $fileContents.set({ ...current })
+    const { [path]: _removed, ...rest } = $fileContents.get()
+    $fileContents.set(rest)
   },
 
   clearFileContents(): void {

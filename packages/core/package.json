@@ -22,16 +22,19 @@
     "./monaco": {
       "types": "./dist/monaco.d.ts",
       "import": "./dist/monaco.js"
-    }
+    },
+    "./styles": "./src/styles/playground.css"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "src/styles"
   ],
   "scripts": {
     "dev": "vite build --watch",
     "build": "tsc && vite build",
+    "lint": "eslint src",
     "clean": "rm -rf dist"
   },
   "peerDependencies": {
@@ -51,12 +54,12 @@
     "@codemirror/lang-javascript": "^6.2.4",
     "@codemirror/lang-json": "^6.0.1",
     "@codemirror/lang-markdown": "^6.3.1",
-    "@codemirror/lang-vue": "^0.1.3",
     "@codemirror/language": "^6.12.1",
     "@codemirror/search": "^6.6.0",
     "@codemirror/state": "^6.5.4",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.39.11",
+    "@setemiojo/playground-templates": "workspace:*",
     "@stackblitz/sdk": "^1.11.0",
     "@webcontainer/api": "^1.6.1",
     "prettier": "^3.8.0"

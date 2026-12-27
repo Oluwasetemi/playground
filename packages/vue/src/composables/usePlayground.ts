@@ -10,11 +10,26 @@ import {
 } from '@setemiojo/playground-core'
 import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 
+function formatConsoleArg(arg: unknown): string {
+  if (arg instanceof Error)
+    return arg.stack ? `${arg.message}\n${arg.stack}` : arg.message
+  if (typeof arg === 'object' && arg !== null) {
+    try {
+      return JSON.stringify(arg, null, 2)
+    }
+    catch {
+      return String(arg)
+    }
+  }
+  return String(arg)
+}
+
 export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<PlaygroundOptions | undefined>) {
   const engine = shallowRef<PlaygroundEngine | null>(null)
   const previousTemplateId = ref<string | null>(null)
   const initializing = ref(false)
-  const showLineNumbers = ref(true)
+  const unmounted = ref(false)
+  const showLineNumbers = ref(optionsRef?.value?.showLineNumbers ?? true)
   const consoleMessages = ref<ConsoleMessage[]>([])
   const terminalMessages = ref<TerminalMessage[]>([])
 
@@ -31,7 +46,17 @@ export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<Playg
   let unsubConsole: (() => void) | null = null
   let unsubTerminal: (() => void) | null = null
 
+  function unsubscribeEvents() {
+    unsubError?.()
+    unsubConsole?.()
+    unsubTerminal?.()
+    unsubError = null
+    unsubConsole = null
+    unsubTerminal = null
+  }
+
   function subscribeEvents() {
+    unsubscribeEvents()
     const eng = engine.value
     if (!eng)
       return
@@ -46,7 +71,7 @@ export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<Playg
         consoleMessages.value = []
         return
       }
-      const text = msg.args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ')
+      const text = msg.args.map(formatConsoleArg).join(' ')
       const next = [...consoleMessages.value, { type: msg.type as ConsoleMessage['type'], text, timestamp: Date.now() }]
       consoleMessages.value = next.length > 500 ? next.slice(-500) : next
     })
@@ -57,40 +82,41 @@ export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<Playg
     })
   }
 
-  function unsubscribeEvents() {
-    unsubError?.()
-    unsubConsole?.()
-    unsubTerminal?.()
-    unsubError = null
-    unsubConsole = null
-    unsubTerminal = null
-  }
+  let switchChain: Promise<void> = Promise.resolve()
 
   watch(
     () => templateRef.value.id,
-    async (id) => {
-      if (!engine.value) {
-        const eng = new PlaygroundEngine(optionsRef?.value)
-        engine.value = eng
-        initializing.value = true
-        subscribeEvents()
+    (id) => {
+      const nextTemplate = templateRef.value
+      switchChain = switchChain.then(async () => {
+        if (unmounted.value)
+          return
+        if (!engine.value) {
+          const eng = new PlaygroundEngine(optionsRef?.value)
+          engine.value = eng
+          initializing.value = true
+          previousTemplateId.value = id
+          subscribeEvents()
 
-        await eng.initialize(templateRef.value).catch((err: Error) => {
-          console.error('Failed to initialize playground:', err)
-        })
-        initializing.value = false
-        previousTemplateId.value = id
-      }
-      else if (previousTemplateId.value !== id) {
-        unsubscribeEvents()
-        consoleMessages.value = []
-        terminalMessages.value = []
-        await engine.value.switchTemplate(templateRef.value).catch((err: Error) => {
-          console.error('Failed to switch template:', err)
-        })
-        subscribeEvents()
-        previousTemplateId.value = id
-      }
+          await eng.initialize(nextTemplate).catch((err: Error) => {
+            console.error('Failed to initialize playground:', err)
+          })
+          initializing.value = false
+          if (unmounted.value && engine.value === eng) {
+            unsubscribeEvents()
+            await eng.cleanup()
+            engine.value = null
+          }
+        }
+        else if (previousTemplateId.value !== id) {
+          consoleMessages.value = []
+          terminalMessages.value = []
+          previousTemplateId.value = id
+          await engine.value.switchTemplate(nextTemplate).catch((err: Error) => {
+            console.error('Failed to switch template:', err)
+          })
+        }
+      })
     },
     { immediate: true },
   )
@@ -124,6 +150,7 @@ export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<Playg
   })
 
   onUnmounted(async () => {
+    unmounted.value = true
     unsubscribeEvents()
     const eng = engine.value
     if (!eng || initializing.value)
@@ -131,7 +158,7 @@ export function usePlayground(templateRef: Ref<Template>, optionsRef?: Ref<Playg
     await eng.saveSnapshot().catch((err: Error) => {
       console.warn('Failed to save snapshot:', err)
     })
-    eng.cleanup()
+    await eng.cleanup()
     engine.value = null
   })
 

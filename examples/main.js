@@ -145,10 +145,14 @@ async function readFile() {
     // Add the file to the current template
     await engine.updateFile(targetPath, content)
 
-    // Open it in the editor
-    await engine.openFile(targetPath)
-
-    log(`✓ File added to template and opened in editor`, 'success')
+    // Open it in the editor if one has been mounted
+    try {
+      await engine.openFile(targetPath)
+      log(`✓ File added to template and opened in editor`, 'success')
+    }
+    catch {
+      log(`✓ File added to template (no editor mounted)`, 'success')
+    }
   }
   catch (error) {
     if (error.name === 'AbortError') {
@@ -184,7 +188,7 @@ app.innerHTML = '<h1>Updated from Vanilla JS! Time: ${new Date().toLocaleTimeStr
 import './App.css';
 
 function App() {
-return <div><h1>Updated from Vanilla JS! Time: ${new Date().toLocaleTimeString()}</h1></div>;
+  return <div><h1>Updated from React! Time: ${new Date().toLocaleTimeString()}</h1></div>;
 }
 
 export default App;`

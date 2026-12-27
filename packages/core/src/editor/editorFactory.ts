@@ -109,13 +109,16 @@ function createMonacoProxy(
       monacoEditor?.setLineNumbers(show)
     },
     getLineNumbers() {
-      return monacoEditor?.getLineNumbers() || true
+      return monacoEditor?.getLineNumbers() ?? true
     },
     setTheme(theme) {
       monacoEditor?.setTheme?.(theme)
     },
     focus() {
       monacoEditor?.focus?.()
+    },
+    flushPendingChanges() {
+      monacoEditor?.flushPendingChanges?.()
     },
     destroy() {
       monacoEditor?.destroy()

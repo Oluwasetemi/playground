@@ -1,0 +1,370 @@
+import type { FileSystemTree, WebContainer } from '@webcontainer/api'
+import type { MockInstance } from 'vitest'
+import type { Template } from './types'
+import { WebContainer as MockedWebContainer } from '@webcontainer/api'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { $isPlatformSupported } from '../state/stores'
+import { PlaygroundEngine } from './PlaygroundEngine'
+
+function makeTemplate(
+  id: string,
+  files: FileSystemTree,
+  deps: Record<string, string> = {},
+  devDeps: Record<string, string> = {},
+  entryFile = '/index.js',
+): Template {
+  return {
+    id,
+    name: id,
+    description: `${id} description`,
+    files,
+    dependencies: deps,
+    devDependencies: devDeps,
+    commands: { dev: 'npm run dev' },
+    entryFile,
+  }
+}
+
+function createInMemoryWebContainer(options?: { failInstallOnce?: boolean }) {
+  const files = new Map<string, string>()
+  const dirs = new Set<string>(['/'])
+  let failInstall = options?.failInstallOnce ?? false
+  let installCalls = 0
+  let devServerSpawns = 0
+
+  const populateTree = (tree: FileSystemTree, base = '') => {
+    for (const [name, node] of Object.entries(tree)) {
+      const fullPath = `${base}/${name}`
+      if ('file' in node && 'contents' in node.file) {
+        const content = typeof node.file.contents === 'string'
+          ? node.file.contents
+          : new TextDecoder().decode(node.file.contents)
+        files.set(fullPath, content)
+      }
+      else if ('directory' in node) {
+        dirs.add(fullPath)
+        populateTree(node.directory, fullPath)
+      }
+    }
+  }
+
+  const wc = {
+    mount: vi.fn(async (tree: FileSystemTree) => {
+      populateTree(tree)
+    }),
+    fs: {
+      readdir: vi.fn(async (dir: string) => {
+        const prefix = dir === '/' ? '/' : `${dir}/`
+        const entries = new Map<string, { name: string, isDirectory: () => boolean }>()
+        for (const p of files.keys()) {
+          if (!p.startsWith(prefix))
+            continue
+          const rest = p.slice(prefix.length)
+          const slash = rest.indexOf('/')
+          if (slash === -1)
+            entries.set(rest, { name: rest, isDirectory: () => false })
+          else
+            entries.set(rest.slice(0, slash), { name: rest.slice(0, slash), isDirectory: () => true })
+        }
+        for (const d of dirs) {
+          if (d === dir || !d.startsWith(prefix))
+            continue
+          const rest = d.slice(prefix.length)
+          if (rest && !rest.includes('/'))
+            entries.set(rest, { name: rest, isDirectory: () => true })
+        }
+        return Array.from(entries.values())
+      }),
+      readFile: vi.fn(async (path: string) => {
+        if (!files.has(path))
+          throw new Error(`ENOENT: ${path}`)
+        return files.get(path)!
+      }),
+      writeFile: vi.fn(async (path: string, content: string) => {
+        files.set(path, content)
+      }),
+      mkdir: vi.fn(async (dir: string) => {
+        dirs.add(dir)
+      }),
+      rm: vi.fn(async (path: string, opts?: { recursive?: boolean }) => {
+        const normalized = path.startsWith('/') ? path : `/${path}`
+        files.delete(normalized)
+        dirs.delete(normalized)
+        if (opts?.recursive) {
+          const prefix = normalized.endsWith('/') ? normalized : `${normalized}/`
+          for (const key of Array.from(files.keys())) {
+            if (key.startsWith(prefix))
+              files.delete(key)
+          }
+          for (const d of Array.from(dirs)) {
+            if (d.startsWith(prefix))
+              dirs.delete(d)
+          }
+        }
+      }),
+    },
+    spawn: vi.fn(async (cmd: string, args: string[]) => {
+      if (cmd === 'npm' && args[0] === 'install') {
+        installCalls++
+        const shouldFail = failInstall
+        failInstall = false
+        return {
+          output: new ReadableStream<string>({
+            start(controller) {
+              controller.enqueue(shouldFail ? 'ERESOLVE failed' : 'added packages')
+              controller.close()
+            },
+          }),
+          exit: Promise.resolve(shouldFail ? 1 : 0),
+          kill: vi.fn(),
+        }
+      }
+      devServerSpawns++
+      return {
+        output: new ReadableStream<string>({
+          start(controller) {
+            controller.close()
+          },
+        }),
+        exit: new Promise<number>(() => {}),
+        kill: vi.fn(),
+      }
+    }),
+    on: vi.fn(() => () => {}),
+    teardown: vi.fn(async () => {}),
+  } as unknown as WebContainer
+
+  return {
+    wc,
+    files,
+    getInstallCalls: () => installCalls,
+    getDevServerSpawns: () => devServerSpawns,
+  }
+}
+
+describe('playgroundEngine', () => {
+  let storageData: Map<string, string>
+  let engine: PlaygroundEngine | null = null
+  let bootSpy: MockInstance
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    bootSpy = vi.spyOn(MockedWebContainer, 'boot')
+    $isPlatformSupported.set(true)
+    storageData = new Map()
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn((key: string) => storageData.get(key) ?? null),
+      setItem: vi.fn((key: string, value: string) => {
+        storageData.set(key, value)
+      }),
+      removeItem: vi.fn((key: string) => {
+        storageData.delete(key)
+      }),
+      clear: vi.fn(() => {
+        storageData.clear()
+      }),
+    })
+  })
+
+  afterEach(async () => {
+    await engine?.cleanup().catch(() => {})
+    engine = null
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('preserves target snapshot and stops old autosave interval on switchTemplate', async () => {
+    const { wc } = createInMemoryWebContainer()
+    bootSpy.mockResolvedValue(wc)
+
+    const templateA = makeTemplate('tpl-a', {
+      'index.js': { file: { contents: 'const a = 1' } },
+    })
+    const templateB = makeTemplate('tpl-b', {
+      'index.js': { file: { contents: 'const b = 1' } },
+    })
+
+    const savedB = JSON.stringify({
+      version: 1,
+      timestamp: Date.now(),
+      files: { '/index.js': 'const b = "saved"' },
+      openTabs: ['/index.js'],
+      activeFile: '/index.js',
+      templateId: 'tpl-b',
+    })
+    storageData.set('playground-tpl-b', savedB)
+
+    engine = new PlaygroundEngine({ autoSave: true, autoSaveInterval: 1000 })
+    await engine.initialize(templateA)
+    // Start autosave interval on template A
+    await vi.advanceTimersByTimeAsync(3000)
+
+    await engine.updateFile('/index.js', 'const a = "edited"')
+    await engine.switchTemplate(templateB)
+
+    // Outgoing A saved, target B preserved and restored into live FS
+    expect(JSON.parse(storageData.get('playground-tpl-a')!).files['/index.js']).toBe('const a = "edited"')
+    expect(JSON.parse(storageData.get('playground-tpl-b')!).files['/index.js']).toBe('const b = "saved"')
+    expect(await wc.fs.readFile('/index.js', 'utf-8')).toBe('const b = "saved"')
+
+    // Cleanup stops all active intervals
+    await engine.cleanup()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('allows retrying switchTemplate after a failed npm install', async () => {
+    const { wc, getInstallCalls } = createInMemoryWebContainer({ failInstallOnce: true })
+    bootSpy.mockResolvedValue(wc)
+
+    const templateA = makeTemplate('retry-a', {
+      'index.js': { file: { contents: 'a' } },
+    })
+    const templateB = makeTemplate(
+      'retry-b',
+      {
+        'package.json': { file: { contents: JSON.stringify({ name: 'retry-b', dependencies: { foo: '^1.0.0' } }) } },
+        'index.js': { file: { contents: 'b' } },
+      },
+      { foo: '^1.0.0' },
+    )
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(templateA)
+
+    await expect(engine.switchTemplate(templateB)).rejects.toThrow('npm install failed')
+    expect(engine.getStatus()).toBe('error')
+    expect(getInstallCalls()).toBe(1)
+
+    await engine.switchTemplate(templateB)
+    expect(engine.getStatus()).toBe('ready')
+    expect(getInstallCalls()).toBe(2)
+  })
+
+  it('restores safe user-created snapshot files while blocking traversal paths and preserves custom package.json fields', async () => {
+    const { wc, files } = createInMemoryWebContainer()
+    bootSpy.mockResolvedValue(wc)
+
+    storageData.set('playground-snap-a', JSON.stringify({
+      version: 1,
+      timestamp: Date.now(),
+      files: {
+        '/index.js': 'restored',
+        '/custom.js': 'user-created',
+        '/../escape.js': 'blocked',
+        '/node_modules/bad.js': 'blocked',
+      },
+      openTabs: ['/index.js', '/custom.js'],
+      activeFile: '/custom.js',
+      templateId: 'snap-a',
+    }))
+
+    const template = makeTemplate(
+      'snap-a',
+      {
+        'package.json': {
+          file: {
+            contents: JSON.stringify({
+              name: 'snap-a',
+              private: true,
+              engines: { node: '>=20' },
+              overrides: { x: '1.0.0' },
+              dependencies: { dep: '^1.0.0' },
+            }),
+          },
+        },
+        'index.js': { file: { contents: 'original' } },
+      },
+      { dep: '^1.0.0' },
+    )
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+
+    expect(files.get('/custom.js')).toBe('user-created')
+    expect(files.has('/../escape.js')).toBe(false)
+    expect(files.has('/node_modules/bad.js')).toBe(false)
+
+    const pkg = JSON.parse(files.get('/package.json')!)
+    expect(pkg.private).toBe(true)
+    expect(pkg.engines).toEqual({ node: '>=20' })
+    expect(pkg.overrides).toEqual({ x: '1.0.0' })
+    expect('type' in pkg).toBe(false)
+  })
+
+  it('removes user-created files and restarts preview on resetToTemplate', async () => {
+    const { wc, files, getDevServerSpawns } = createInMemoryWebContainer()
+    bootSpy.mockResolvedValue(wc)
+
+    const template = makeTemplate('reset-a', {
+      'index.js': { file: { contents: 'original' } },
+    })
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+    await engine.updateFile('/index.js', 'edited')
+    await engine.updateFile('/extra.js', 'user file')
+
+    const spawnsBefore = getDevServerSpawns()
+    await engine.resetToTemplate(template)
+
+    expect(files.get('/index.js')).toBe('original')
+    expect(files.has('/extra.js')).toBe(false)
+    expect(getDevServerSpawns()).toBe(spawnsBefore + 1)
+  })
+
+  it('clears filesystem before teardown and re-attaches file:change handler on re-initialize', async () => {
+    const { wc } = createInMemoryWebContainer()
+    bootSpy.mockResolvedValue(wc)
+
+    const callOrder: string[] = []
+    vi.mocked(wc.fs.rm).mockImplementation(async () => {
+      callOrder.push('rm')
+    })
+    vi.mocked(wc.teardown).mockImplementation(async () => {
+      callOrder.push('teardown')
+    })
+
+    const template = makeTemplate('reinit-a', {
+      'index.js': { file: { contents: 'v1' } },
+    })
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+    await engine.cleanup()
+
+    expect(callOrder.indexOf('rm')).toBeGreaterThan(-1)
+    expect(callOrder.indexOf('rm')).toBeLessThan(callOrder.indexOf('teardown'))
+
+    // Re-initialize after cleanup must restore internal file:change persistence
+    await engine.initialize(template)
+    const internalEvents = (engine as unknown as { events: { emit: (e: string, ...a: unknown[]) => void } }).events
+    internalEvents.emit('file:change', '/index.js', 'v2')
+    await Promise.resolve()
+
+    expect(await wc.fs.readFile('/index.js', 'utf-8')).toBe('v2')
+  })
+
+  it('blocks boot when platform is unsupported', async () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' },
+    })
+
+    try {
+      $isPlatformSupported.set(false)
+      const template = makeTemplate('ios-a', { 'index.js': { file: { contents: '' } } })
+      engine = new PlaygroundEngine()
+
+      await expect(engine.initialize(template)).rejects.toThrow('iOS or iPadOS')
+      expect(bootSpy).not.toHaveBeenCalled()
+    }
+    finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'navigator', originalDescriptor)
+      }
+      $isPlatformSupported.set(true)
+    }
+  })
+})

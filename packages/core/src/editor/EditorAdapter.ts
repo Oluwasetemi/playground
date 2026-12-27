@@ -59,6 +59,11 @@ export interface EditorAdapter {
   focus?: () => void
 
   /**
+   * Immediately flush any debounced edits for the active file
+   */
+  flushPendingChanges?: () => void
+
+  /**
    * Destroy the editor instance and cleanup resources
    */
   destroy: () => void

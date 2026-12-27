@@ -20,10 +20,13 @@ export class TemplateManager {
   }
 
   /**
-   * Compute file differences between current and target template
+   * Compute file differences between live filesystem (falling back to tracked template state)
+   * and target template so user edits and user-created files don't leak across switches.
    */
   async computeDiff(targetTemplate: Template): Promise<FileDiff> {
     const targetFiles = this.flattenFileTree(targetTemplate.files)
+    const liveFiles = await this.collectLiveFiles()
+    const baseFiles = liveFiles ?? this.currentFiles
 
     const added: string[] = []
     const removed: string[] = []
@@ -31,17 +34,16 @@ export class TemplateManager {
 
     // Find added and modified files
     for (const [path, content] of targetFiles.entries()) {
-      const current = this.currentFiles.get(path)
-      if (!current) {
+      if (!baseFiles.has(path)) {
         added.push(path)
       }
-      else if (current !== content) {
+      else if (baseFiles.get(path) !== content) {
         modified.push(path)
       }
     }
 
     // Find removed files
-    for (const path of this.currentFiles.keys()) {
+    for (const path of baseFiles.keys()) {
       if (!targetFiles.has(path)) {
         removed.push(path)
       }
@@ -55,6 +57,7 @@ export class TemplateManager {
    */
   async applyDiff(diff: FileDiff, targetTemplate: Template): Promise<void> {
     const targetFiles = this.flattenFileTree(targetTemplate.files)
+    const errors: string[] = []
 
     // Step 1: Remove obsolete files sequentially to avoid FS race conditions
     for (const path of diff.removed) {
@@ -63,7 +66,8 @@ export class TemplateManager {
         this.currentFiles.delete(path)
       }
       catch (error) {
-        console.warn(`Failed to remove ${path}:`, error)
+        const message = error instanceof Error ? error.message : String(error)
+        errors.push(`remove ${path}: ${message}`)
       }
     }
 
@@ -84,8 +88,13 @@ export class TemplateManager {
         this.currentFiles.set(path, content)
       }
       catch (error) {
-        console.warn(`Failed to write ${path}:`, error)
+        const message = error instanceof Error ? error.message : String(error)
+        errors.push(`write ${path}: ${message}`)
       }
+    }
+
+    if (errors.length > 0) {
+      throw new Error(`Failed to apply template diff: ${errors.join('; ')}`)
     }
   }
 
@@ -102,6 +111,44 @@ export class TemplateManager {
   }
 
   /**
+   * Collect live filesystem files (skipping node_modules and .git) for accurate diffing.
+   * Returns null only if the root directory cannot be read.
+   */
+  private async collectLiveFiles(): Promise<Map<string, string> | null> {
+    const files = new Map<string, string>()
+
+    const walk = async (dirPath: string): Promise<void> => {
+      const entries = await this.webcontainer.fs.readdir(dirPath, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.name === 'node_modules' || entry.name === '.git')
+          continue
+        const fullPath = dirPath === '/' ? `/${entry.name}` : `${dirPath}/${entry.name}`
+        if (entry.isDirectory()) {
+          await walk(fullPath)
+        }
+        else {
+          try {
+            const content = await this.webcontainer.fs.readFile(fullPath, 'utf-8')
+            files.set(fullPath, content)
+          }
+          catch {
+            // Track unreadable entries as present with sentinel mismatch so they can be removed/overwritten
+            files.set(fullPath, '__unreadable__')
+          }
+        }
+      }
+    }
+
+    try {
+      await walk('/')
+      return files
+    }
+    catch {
+      return null
+    }
+  }
+
+  /**
    * Clean up empty directories after file removal
    * Recursively scans the filesystem and removes any empty directories
    */
@@ -115,42 +162,39 @@ export class TemplateManager {
   }
 
   /**
-   * Recursively remove empty directories
+   * Recursively remove truly empty directories (keeps directories containing dotfiles).
    */
   private async removeEmptyDirsRecursive(dirPath: string): Promise<boolean> {
     try {
       const entries = await this.webcontainer.fs.readdir(dirPath, { withFileTypes: true })
 
-      // Skip node_modules and hidden directories
+      // Never descend into or delete node_modules or .git
       const filteredEntries = entries.filter(
-        entry => entry.name !== 'node_modules' && !entry.name.startsWith('.'),
+        entry => entry.name !== 'node_modules' && entry.name !== '.git',
       )
 
-      if (filteredEntries.length === 0 && dirPath !== '/') {
-        // Directory is empty, remove it
+      // Check real emptiness using all entries (including dotfiles)
+      if (entries.length === 0 && dirPath !== '/') {
         await this.webcontainer.fs.rm(dirPath, { recursive: true, force: true })
-        console.warn(`✓ Removed empty directory: ${dirPath}`)
         return true
       }
 
-      // Recursively check subdirectories
+      let removedChild = false
       for (const entry of filteredEntries) {
         if (entry.isDirectory()) {
           const subDir = dirPath === '/' ? `/${entry.name}` : `${dirPath}/${entry.name}`
-          await this.removeEmptyDirsRecursive(subDir)
+          if (await this.removeEmptyDirsRecursive(subDir)) {
+            removedChild = true
+          }
         }
       }
 
-      // Check again after recursion - directory might now be empty
-      const entriesAfter = await this.webcontainer.fs.readdir(dirPath, { withFileTypes: true })
-      const filteredAfter = entriesAfter.filter(
-        entry => entry.name !== 'node_modules' && !entry.name.startsWith('.'),
-      )
-
-      if (filteredAfter.length === 0 && dirPath !== '/') {
-        await this.webcontainer.fs.rm(dirPath, { recursive: true, force: true })
-        console.warn(`✓ Removed empty directory: ${dirPath}`)
-        return true
+      if (removedChild && dirPath !== '/') {
+        const entriesAfter = await this.webcontainer.fs.readdir(dirPath, { withFileTypes: true })
+        if (entriesAfter.length === 0) {
+          await this.webcontainer.fs.rm(dirPath, { recursive: true, force: true })
+          return true
+        }
       }
 
       return false

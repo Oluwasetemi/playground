@@ -14,6 +14,19 @@ function formatTime(ts: number): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}`
 }
 
+function getSafePreviewUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
 function ErrorIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -135,21 +148,30 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
     e.preventDefault()
     if (!iframeRef.current || !inputUrl)
       return
+    const safeUrl = getSafePreviewUrl(inputUrl)
+    if (!safeUrl)
+      return
     setIframeLoading(true)
-    iframeRef.current.src = inputUrl
+    iframeRef.current.src = safeUrl
   }
 
   return (
     <div className="playground-panel">
       <div className="playground-panel-header">
-        <div className="playground-panel-tabs">
+        <div className="playground-panel-tabs" role="tablist" aria-label="Output panels">
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'result'}
             className={`playground-panel-tab ${activeTab === 'result' ? 'active' : ''}`}
             onClick={() => setActiveTab('result')}
           >
             Result
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'console'}
             className={`playground-panel-tab ${activeTab === 'console' ? 'active' : ''}`}
             onClick={() => setActiveTab('console')}
           >
@@ -161,6 +183,9 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
             )}
           </button>
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'terminal'}
             className={`playground-panel-tab ${activeTab === 'terminal' ? 'active' : ''}`}
             onClick={() => setActiveTab('terminal')}
           >
@@ -192,6 +217,7 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
           {activeTab === 'result' && (
             <>
               <button
+                type="button"
                 className="playground-panel-action-btn"
                 onClick={() => {
                   if (!iframeRef.current)
@@ -207,8 +233,14 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
                 <RefreshIcon />
               </button>
               <button
+                type="button"
                 className="playground-panel-action-btn"
-                onClick={() => window.open(inputUrl || previewUrl || '', '_blank')}
+                onClick={() => {
+                  const safeUrl = getSafePreviewUrl(inputUrl || previewUrl || '')
+                  if (safeUrl) {
+                    window.open(safeUrl, '_blank', 'noopener,noreferrer')
+                  }
+                }}
                 disabled={!isReady}
                 title="Open in new tab"
                 aria-label="Open in new tab"
@@ -221,13 +253,14 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
       </div>
 
       <div className="playground-panel-content">
-        <div className={`playground-panel-result ${activeTab === 'result' ? 'active' : ''}`}>
-          {status !== 'ready' && (
+        <div role="tabpanel" className={`playground-panel-result ${activeTab === 'result' ? 'active' : ''}`}>
+          {(!previewUrl || status !== 'ready') && (
             <div className="playground-panel-loading">
               <span className="playground-panel-loading-text">
                 {status === 'initializing' && 'Starting WebContainer…'}
                 {status === 'installing' && 'Installing dependencies…'}
                 {status === 'error' && 'Failed to load preview'}
+                {status === 'ready' && !previewUrl && 'Waiting for dev server…'}
               </span>
             </div>
           )}
@@ -241,11 +274,13 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
         </div>
 
         <div
+          role="tabpanel"
           className={`playground-panel-console ${activeTab === 'console' ? 'active' : ''}`}
         >
           {/* DevTools-style toolbar */}
           <div className="console-toolbar">
             <button
+              type="button"
               className="console-toolbar-clear"
               onClick={clearConsole}
               title="Clear console"
@@ -257,6 +292,7 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
             <div className="console-filters">
               {(['all', 'log', 'warn', 'error', 'info'] as ConsoleFilter[]).map(f => (
                 <button
+                  type="button"
                   key={f}
                   className={`console-filter-btn ${filter === f ? 'active' : ''} ${f !== 'all' ? f : ''}`}
                   onClick={() => setFilter(f)}
@@ -294,6 +330,7 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
           </div>
         </div>
         <div
+          role="tabpanel"
           className={`playground-panel-terminal ${activeTab === 'terminal' ? 'active' : ''}`}
         >
           <Terminal messages={terminalMessages} />

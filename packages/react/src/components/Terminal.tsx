@@ -86,15 +86,16 @@ export function Terminal({
   const containerRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<XTerm | null>(null)
   const fitAddonRef = useRef<FitAddon | null>(null)
-  const lastMessageIndexRef = useRef<number>(0)
+  const lastMessageRef = useRef<NonNullable<TerminalProps['messages']>[number] | null>(null)
+  const resizeRafRef = useRef<number | null>(null)
 
-  // Initialize terminal
+  // Initialize terminal (do not depend on theme identity to avoid recreating xterm on inline objects)
   useEffect(() => {
     if (!containerRef.current)
       return
 
     const terminal = new XTerm({
-      theme: { ...DEFAULT_THEME, ...theme },
+      theme: DEFAULT_THEME,
       fontFamily,
       fontSize,
       lineHeight,
@@ -103,7 +104,6 @@ export function Terminal({
       disableStdin: true,
       convertEol: true,
       scrollback: 5000,
-      allowProposedApi: true,
     })
 
     const fitAddon = new FitAddon()
@@ -123,20 +123,35 @@ export function Terminal({
 
     terminalRef.current = terminal
     fitAddonRef.current = fitAddon
-    lastMessageIndexRef.current = 0
+    lastMessageRef.current = null
 
     return () => {
       cancelAnimationFrame(rafId)
+      if (resizeRafRef.current !== null) {
+        cancelAnimationFrame(resizeRafRef.current)
+        resizeRafRef.current = null
+      }
       terminal.dispose()
       terminalRef.current = null
       fitAddonRef.current = null
+      lastMessageRef.current = null
     }
-  }, [theme, fontFamily, fontSize, lineHeight])
+  }, [fontFamily, fontSize, lineHeight])
 
-  // Handle resize — always defer to next frame so the browser has applied
-  // the new layout dimensions before xterm recalculates rows/cols.
+  // Apply theme updates in place
+  useEffect(() => {
+    if (!terminalRef.current)
+      return
+    terminalRef.current.options.theme = { ...DEFAULT_THEME, ...theme }
+  }, [theme])
+
+  // Handle resize — coalesce into a single animation frame
   const handleResize = useCallback(() => {
-    requestAnimationFrame(() => {
+    if (resizeRafRef.current !== null) {
+      cancelAnimationFrame(resizeRafRef.current)
+    }
+    resizeRafRef.current = requestAnimationFrame(() => {
+      resizeRafRef.current = null
       if (fitAddonRef.current && terminalRef.current) {
         try {
           fitAddonRef.current.fit()
@@ -160,29 +175,41 @@ export function Terminal({
     return () => {
       window.removeEventListener('resize', handleResize)
       resizeObserver.disconnect()
+      if (resizeRafRef.current !== null) {
+        cancelAnimationFrame(resizeRafRef.current)
+        resizeRafRef.current = null
+      }
     }
   }, [handleResize])
 
-  // Write new messages to terminal
+  // Write new messages to terminal (tracks last message reference so capped slice(-1000) never stalls)
   useEffect(() => {
-    if (!terminalRef.current)
+    const terminal = terminalRef.current
+    if (!terminal)
       return
 
-    // Reset (template switch or manual clear): wipe xterm buffer
     if (messages.length === 0) {
-      terminalRef.current.clear()
-      lastMessageIndexRef.current = 0
+      terminal.clear()
+      lastMessageRef.current = null
       return
     }
 
-    // Only write new messages
-    const newMessages = messages.slice(lastMessageIndexRef.current)
+    let newMessages = messages
+    if (lastMessageRef.current !== null) {
+      const lastIndex = messages.lastIndexOf(lastMessageRef.current)
+      if (lastIndex !== -1) {
+        newMessages = messages.slice(lastIndex + 1)
+      }
+      else {
+        terminal.clear()
+      }
+    }
 
     for (const msg of newMessages) {
-      terminalRef.current.write(stripCursorControls(msg.text))
+      terminal.write(stripCursorControls(msg.text))
     }
 
-    lastMessageIndexRef.current = messages.length
+    lastMessageRef.current = messages[messages.length - 1]
   }, [messages])
 
   // Fit terminal when messages change (content might affect size)

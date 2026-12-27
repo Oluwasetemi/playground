@@ -35,6 +35,10 @@ export default defineNuxtConfig({
       // '@setemiojo/playground-react' would swallow '@setemiojo/playground-react/styles'.
       alias: [
         {
+          find: '@setemiojo/playground-core/styles',
+          replacement: path.resolve(__dirname, '../../packages/core/src/styles/playground.css'),
+        },
+        {
           find: '@setemiojo/playground-vue/styles',
           replacement: path.resolve(__dirname, '../../packages/vue/src/styles/playground.css'),
         },

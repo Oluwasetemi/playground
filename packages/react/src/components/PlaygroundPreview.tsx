@@ -25,6 +25,19 @@ function ExternalLinkIcon() {
   )
 }
 
+function getSafePreviewUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
 export function PlaygroundPreview({ title = 'Preview' }: PlaygroundPreviewProps) {
   const { engine, previewUrl, status } = usePlaygroundContext()
   const iframeRef = useRef<HTMLIFrameElement>(null)
@@ -58,8 +71,11 @@ export function PlaygroundPreview({ title = 'Preview' }: PlaygroundPreviewProps)
     e.preventDefault()
     if (!iframeRef.current || !inputUrl)
       return
+    const safeUrl = getSafePreviewUrl(inputUrl)
+    if (!safeUrl)
+      return
     setIframeLoading(true)
-    iframeRef.current.src = inputUrl
+    iframeRef.current.src = safeUrl
   }
 
   function handleRefresh() {
@@ -111,7 +127,12 @@ export function PlaygroundPreview({ title = 'Preview' }: PlaygroundPreviewProps)
         <button
           type="button"
           className="preview-icon-btn"
-          onClick={() => window.open(inputUrl || previewUrl || '', '_blank')}
+          onClick={() => {
+            const safeUrl = getSafePreviewUrl(inputUrl || previewUrl || '')
+            if (safeUrl) {
+              window.open(safeUrl, '_blank', 'noopener,noreferrer')
+            }
+          }}
           disabled={!isReady}
           title="Open in new tab"
           aria-label="Open in new tab"
@@ -121,11 +142,12 @@ export function PlaygroundPreview({ title = 'Preview' }: PlaygroundPreviewProps)
       </div>
 
       <div className="preview-frame-area">
-        {status !== 'ready' && (
+        {(!previewUrl || status !== 'ready') && (
           <div className="loading">
             {status === 'initializing' && 'Initializing…'}
             {status === 'installing' && 'Installing dependencies…'}
             {status === 'error' && 'Error loading preview'}
+            {status === 'ready' && !previewUrl && 'Waiting for dev server…'}
           </div>
         )}
         <iframe

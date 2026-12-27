@@ -153,47 +153,8 @@ export function ResizablePanel({
     [isHorizontal, size, onResizeStart],
   )
 
-  useEffect(() => {
-    if (!isDragging)
-      return
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!containerRef.current || !dragStartRef.current)
-        return
-
-      const container = containerRef.current.getBoundingClientRect()
-      const containerSize = isHorizontal ? container.width : container.height
-      const currentPosition = isHorizontal ? e.clientX : e.clientY
-      const startPosition = dragStartRef.current.position
-      const delta = currentPosition - startPosition
-      const deltaPercent = (delta / containerSize) * 100
-      const newSize = clampSize(dragStartRef.current.size + deltaPercent)
-
-      setSize(newSize)
-      onResize?.(newSize)
-    }
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!containerRef.current || !dragStartRef.current)
-        return
-
-      const touch = e.touches[0]
-      const container = containerRef.current.getBoundingClientRect()
-      const containerSize = isHorizontal ? container.width : container.height
-      const currentPosition = isHorizontal ? touch.clientX : touch.clientY
-      const startPosition = dragStartRef.current.position
-      const delta = currentPosition - startPosition
-      const deltaPercent = (delta / containerSize) * 100
-      const newSize = clampSize(dragStartRef.current.size + deltaPercent)
-
-      setSize(newSize)
-      onResize?.(newSize)
-    }
-
-    const handleEnd = () => {
-      setIsDragging(false)
-      dragStartRef.current = null
-      const finalSize = currentSizeRef.current
+  const persistSize = useCallback(
+    (finalSize: number) => {
       if (effectiveStorageKey) {
         try {
           localStorage.setItem(effectiveStorageKey, finalSize.toString())
@@ -202,6 +163,73 @@ export function ResizablePanel({
           // localStorage might be blocked in sandboxed iframes
         }
       }
+    },
+    [effectiveStorageKey],
+  )
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      const step = e.shiftKey ? 10 : 2
+      let nextSize: number | null = null
+      if ((isHorizontal && e.key === 'ArrowLeft') || (!isHorizontal && e.key === 'ArrowUp')) {
+        nextSize = clampSize(size - step)
+      }
+      else if ((isHorizontal && e.key === 'ArrowRight') || (!isHorizontal && e.key === 'ArrowDown')) {
+        nextSize = clampSize(size + step)
+      }
+      else if (e.key === 'Home') {
+        nextSize = minSize
+      }
+      else if (e.key === 'End') {
+        nextSize = maxSize
+      }
+
+      if (nextSize !== null) {
+        e.preventDefault()
+        setSize(nextSize)
+        persistSize(nextSize)
+        onResize?.(nextSize)
+        onResizeEnd?.(nextSize)
+      }
+    },
+    [isHorizontal, size, minSize, maxSize, clampSize, persistSize, onResize, onResizeEnd],
+  )
+
+  useEffect(() => {
+    if (!isDragging)
+      return
+
+    const updateFromPosition = (currentPosition: number) => {
+      if (!containerRef.current || !dragStartRef.current)
+        return
+
+      const container = containerRef.current.getBoundingClientRect()
+      const containerSize = isHorizontal ? container.width : container.height
+      if (containerSize <= 0)
+        return
+
+      const delta = currentPosition - dragStartRef.current.position
+      const deltaPercent = (delta / containerSize) * 100
+      const newSize = clampSize(dragStartRef.current.size + deltaPercent)
+
+      setSize(newSize)
+      onResize?.(newSize)
+    }
+
+    const handleMouseMove = (e: MouseEvent) => {
+      updateFromPosition(isHorizontal ? e.clientX : e.clientY)
+    }
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const touch = e.touches[0]
+      updateFromPosition(isHorizontal ? touch.clientX : touch.clientY)
+    }
+
+    const handleEnd = () => {
+      setIsDragging(false)
+      dragStartRef.current = null
+      const finalSize = currentSizeRef.current
+      persistSize(finalSize)
       onResizeEnd?.(finalSize)
     }
 
@@ -216,7 +244,7 @@ export function ResizablePanel({
       document.removeEventListener('touchmove', handleTouchMove)
       document.removeEventListener('touchend', handleEnd)
     }
-  }, [isDragging, isHorizontal, clampSize, effectiveStorageKey, onResize, onResizeEnd])
+  }, [isDragging, isHorizontal, clampSize, persistSize, onResize, onResizeEnd])
 
   const containerStyle: CSSProperties = {
     display: 'flex',
@@ -265,6 +293,7 @@ export function ResizablePanel({
         style={resizerStyle}
         onMouseDown={handleMouseDown}
         onTouchStart={handleTouchStart}
+        onKeyDown={handleKeyDown}
         role="separator"
         aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
         aria-valuenow={Math.round(size)}

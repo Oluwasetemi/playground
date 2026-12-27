@@ -42,6 +42,10 @@ export class TemplateCache {
       return null
     }
 
+    // Move to end of Map to track true LRU recency while preserving TTL timestamp
+    this.cache.delete(templateId)
+    this.cache.set(templateId, entry)
+
     return entry.template
   }
 
@@ -49,8 +53,14 @@ export class TemplateCache {
    * Store a template in cache
    */
   set(templateId: string, template: Template): void {
-    // Enforce max size by removing oldest entry
-    if (this.cache.size >= this.maxSize) {
+    if (this.maxSize <= 0) {
+      return
+    }
+
+    if (this.cache.has(templateId)) {
+      this.cache.delete(templateId)
+    }
+    else if (this.cache.size >= this.maxSize) {
       const oldestKey = this.getOldestKey()
       if (oldestKey) {
         this.cache.delete(oldestKey)
@@ -123,20 +133,11 @@ export class TemplateCache {
   }
 
   /**
-   * Get the key of the oldest cache entry
+   * Get the key of the least recently used cache entry (front of Map order)
    */
   private getOldestKey(): string | null {
-    let oldestKey: string | null = null
-    let oldestTime = Infinity
-
-    for (const [key, entry] of this.cache.entries()) {
-      if (entry.timestamp < oldestTime) {
-        oldestTime = entry.timestamp
-        oldestKey = key
-      }
-    }
-
-    return oldestKey
+    const firstKey = this.cache.keys().next()
+    return firstKey.done ? null : firstKey.value
   }
 
   /**

@@ -3,23 +3,23 @@ import type { PlaygroundEngine } from '@setemiojo/playground-core'
 import { ref, watch } from 'vue'
 import { usePlaygroundContext } from '../context/PlaygroundContext'
 
-const { engine, status } = usePlaygroundContext()
+const { engine } = usePlaygroundContext()
 const containerRef = ref<HTMLDivElement | null>(null)
 // Tracks which engine instance has been mounted to avoid double-mounting
 const mountedEngine = ref<PlaygroundEngine | null>(null)
 
 watch(
-  [containerRef, engine, status],
-  ([container, eng, s]) => {
-    if (container && eng && s === 'ready' && mountedEngine.value !== eng) {
+  [containerRef, engine],
+  ([container, eng]) => {
+    if (container && eng && mountedEngine.value !== eng) {
       mountedEngine.value = eng
       eng.mountTerminal(container)
     }
   },
-  { flush: 'post' },
+  { flush: 'post', immediate: true },
 )
 
-// Reset on engine change so the new instance gets mounted when ready
+// Reset on engine change so the new instance gets mounted
 watch(engine, () => {
   mountedEngine.value = null
 })

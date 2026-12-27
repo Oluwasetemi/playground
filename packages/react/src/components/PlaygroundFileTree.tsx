@@ -5,7 +5,6 @@ import { usePlaygroundContext } from '../context/PlaygroundContext'
 interface FileTreeNodeProps {
   node: FileNode
   onFileClick: (path: string) => void
-  hiddenFiles: string[]
 }
 
 /**
@@ -42,20 +41,20 @@ function filterHiddenFiles(nodes: FileNode[], hiddenFiles: string[]): FileNode[]
     .filter(node => node.type === 'file' || (node.children && node.children.length > 0))
 }
 
-const FileTreeNode = memo(function FileTreeNode({ node, onFileClick, hiddenFiles }: FileTreeNodeProps) {
+const FileTreeNode = memo(function FileTreeNode({ node, onFileClick }: FileTreeNodeProps) {
   if (node.type === 'file') {
     return (
-      <div className="file-node" onClick={() => onFileClick(node.path)}>
-        <span className="file-icon">📄</span>
+      <button type="button" className="file-node" onClick={() => onFileClick(node.path)}>
+        <span className="file-icon" aria-hidden="true">📄</span>
         <span className="file-name">{node.name}</span>
-      </div>
+      </button>
     )
   }
 
   return (
     <details className="directory-node" open>
       <summary>
-        <span className="folder-icon">📁</span>
+        <span className="folder-icon" aria-hidden="true">📁</span>
         <span className="folder-name">{node.name}</span>
       </summary>
       <div className="directory-children">
@@ -64,7 +63,6 @@ const FileTreeNode = memo(function FileTreeNode({ node, onFileClick, hiddenFiles
             key={child.path}
             node={child}
             onFileClick={onFileClick}
-            hiddenFiles={hiddenFiles}
           />
         ))}
       </div>
@@ -111,7 +109,6 @@ export function PlaygroundFileTree() {
                 key={node.path}
                 node={node}
                 onFileClick={openFile}
-                hiddenFiles={hiddenFiles}
               />
             ))}
       </div>

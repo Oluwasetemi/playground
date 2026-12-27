@@ -989,7 +989,12 @@
   user-select: none;
   font-size: 13px;
   font-weight: 400;
+  font-family: inherit;
   color: var(--playground-text);
+  background: transparent;
+  border: none;
+  width: 100%;
+  text-align: left;
   transition: background 0.1s ease, color 0.1s ease;
   list-style: none;
 }
@@ -1238,7 +1243,8 @@
     height: 30px;
   }
 
-  .playground-header-btn[title="Toggle Sidebar"] {
+  .playground-header-btn[title="Hide sidebar"],
+  .playground-header-btn[title="Show sidebar"] {
     display: none;
   }
 
@@ -1275,7 +1281,7 @@
 }
 
 @media (max-width: 480px) {
-  .playground-header-btn[title="Toggle Line Numbers"],
+  .playground-header-btn[title="Toggle line numbers"],
   .playground-header-btn[title="Open in StackBlitz"] {
     display: none;
   }

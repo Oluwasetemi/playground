@@ -2,6 +2,7 @@ import setemiojo from '@setemiojo/eslint-config'
 
 export default setemiojo(
   {
+    react: false,
     typescript: {
       overrides: {
         'ts/ban-ts-comment': 'off',

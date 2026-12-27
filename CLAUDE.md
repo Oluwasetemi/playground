@@ -26,15 +26,18 @@ pnpm vitest run --reporter=verbose -t "EventEmitter"
 
 ## Architecture
 
-This is a **pnpm + Turborepo monorepo** with three packages and one demo app:
+This is a **pnpm + Turborepo monorepo** with four packages and three demo apps:
 
 ```
 packages/
-  core/      @setemiojo/playground-core     — engine, state, no framework deps
-  react/     @setemiojo/playground-react    — React components + hooks
+  core/      @setemiojo/playground-core      — engine, state, no framework deps
+  react/     @setemiojo/playground-react     — React components + hooks
+  vue/       @setemiojo/playground-vue       — Vue 3 components + composables
   templates/ @setemiojo/playground-templates — Template definitions (TS source)
 apps/
-  demo/                                     — Vite + React integration demo
+  demo/                                      — Vite + React integration demo
+  demo-nextjs/                               — Next.js integration demo
+  demo-nuxt/                                 — Nuxt integration demo
 ```
 
 ### Data flow
@@ -87,10 +90,10 @@ This split exists because `switchTemplate` is async; if Effect 1 tore down the e
 
 ### CodeMirror 6 — known constraints
 
-- **`@codemirror/lang-vue@0.1.3`** is incompatible with the current `@lezer/common`. Its parse tree nodes lack `.children`, crashing any extension that calls `syntaxTree()`. `.vue` files fall back to the JS parser.
-- **`bracketMatching()` and `autocompletion()`** both walk the Lezer tree synchronously during `dispatch()` and will crash on an uninitialized Vue/HTML grammar. Both are removed from `EditorController`.
-- Language switching uses a `Compartment` + `dispatch()` (not `setState()`) to preserve undo history across file opens.
-- The `initialize()` method is idempotent: if the view already exists, it re-attaches `view.dom` to the new container instead of creating a second instance (needed for template switches without `key` prop remounting).
+- **`@codemirror/lang-vue@0.1.3`** is incompatible with the current `@lezer/common` and was removed from dependencies. `.vue`, `.svelte`, and `.astro` files fall back to the JS/TS parser.
+- `bracketMatching()` and `autocompletion()` are currently enabled in `CodeMirrorEditor` (using the JS/TS fallback for SFCs).
+- `CodeMirrorEditor` stores a per-file `EditorState` map so each file keeps its own undo history and flushes pending debounced edits before switching files.
+- `initialize()` is idempotent: if the view already exists, it re-attaches `view.dom` to the new container instead of creating a second instance.
 
 ### State management
 
@@ -116,7 +119,7 @@ React components read atoms with `useStore()` from `@nanostores/react`.
 
 ### Console output bridging
 
-Console output from the WebContainer iframe is captured by injecting a forwarder script into `/index.html` before Vite starts. The script intercepts `console.*` calls and posts structured messages to the parent window via `postMessage`. `PreviewServer` listens for these messages and emits `console:message` events.
+Console output from Vite-based WebContainer previews is captured by pre-embedding `CONSOLE_FORWARDER_SCRIPT` (defined in `packages/templates/src/console-forwarder.ts`) into each template's `index.html`. The script intercepts `console.*` calls and posts structured messages to the parent window via `postMessage`. `PreviewServer` enforces a fail-closed origin/source/payload check and emits `console:message` events.
 
 ## Testing Stack
 

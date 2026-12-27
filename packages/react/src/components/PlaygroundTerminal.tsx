@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { usePlaygroundContext } from '../context/PlaygroundContext'
 
 export function PlaygroundTerminal() {
-  const { engine, status } = usePlaygroundContext()
+  const { engine } = usePlaygroundContext()
   const containerRef = useRef<HTMLDivElement>(null)
   const mountedEngineRef = useRef<typeof engine>(null)
 
@@ -10,7 +10,6 @@ export function PlaygroundTerminal() {
     if (
       containerRef.current
       && engine
-      && status === 'ready'
       && mountedEngineRef.current !== engine
     ) {
       mountedEngineRef.current = engine
@@ -18,12 +17,11 @@ export function PlaygroundTerminal() {
     }
 
     return () => {
-      // When engine reference changes, reset so the new engine gets a fresh mount
       if (mountedEngineRef.current !== engine) {
         mountedEngineRef.current = null
       }
     }
-  }, [engine, status])
+  }, [engine])
 
   return (
     <div className="playground-terminal">

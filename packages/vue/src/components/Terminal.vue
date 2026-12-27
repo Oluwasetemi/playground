@@ -71,16 +71,50 @@ function stripCursorControls(data: string): string {
 const containerRef = ref<HTMLDivElement | null>(null)
 let terminal: XTerm | null = null
 let fitAddon: FitAddon | null = null
-let lastMessageIndex = 0
-let rafId = 0
+let observer: ResizeObserver | null = null
+let lastMessageRef: TerminalMessage | null = null
+let rafId: number | null = null
 
 function handleResize() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+  }
   rafId = requestAnimationFrame(() => {
+    rafId = null
     try {
       fitAddon?.fit()
     }
     catch { /* disposed */ }
   })
+}
+
+function flushMessages(messages: TerminalMessage[]) {
+  if (!terminal)
+    return
+
+  if (messages.length === 0) {
+    terminal.clear()
+    lastMessageRef = null
+    return
+  }
+
+  let newMsgs = messages
+  if (lastMessageRef !== null) {
+    const lastIndex = messages.lastIndexOf(lastMessageRef)
+    if (lastIndex !== -1) {
+      newMsgs = messages.slice(lastIndex + 1)
+    }
+    else {
+      terminal.clear()
+    }
+  }
+
+  for (const msg of newMsgs) {
+    terminal.write(stripCursorControls(msg.text))
+  }
+
+  lastMessageRef = messages[messages.length - 1]
+  handleResize()
 }
 
 onMounted(() => {
@@ -97,52 +131,49 @@ onMounted(() => {
     disableStdin: true,
     convertEol: true,
     scrollback: 5000,
-    allowProposedApi: true,
   })
 
   fitAddon = new FitAddon()
   terminal.loadAddon(fitAddon)
   terminal.open(containerRef.value)
 
-  rafId = requestAnimationFrame(() => {
-    try {
-      fitAddon?.fit()
-    }
-    catch { /* disposed */ }
-  })
-
-  lastMessageIndex = 0
+  lastMessageRef = null
+  flushMessages(props.messages)
 
   window.addEventListener('resize', handleResize)
 
-  const observer = new ResizeObserver(handleResize)
-  if (containerRef.value)
-    observer.observe(containerRef.value)
-
-  onUnmounted(() => {
-    cancelAnimationFrame(rafId)
-    window.removeEventListener('resize', handleResize)
-    observer.disconnect()
-    terminal?.dispose()
-    terminal = null
-    fitAddon = null
-  })
+  observer = new ResizeObserver(handleResize)
+  observer.observe(containerRef.value)
 })
 
-// Write only new messages incrementally
+onUnmounted(() => {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  window.removeEventListener('resize', handleResize)
+  observer?.disconnect()
+  observer = null
+  terminal?.dispose()
+  terminal = null
+  fitAddon = null
+  lastMessageRef = null
+})
+
 watch(
   () => props.messages,
   (messages) => {
-    if (!terminal)
-      return
-    const newMsgs = messages.slice(lastMessageIndex)
-    for (const msg of newMsgs) {
-      terminal.write(stripCursorControls(msg.text))
-    }
-    lastMessageIndex = messages.length
-    handleResize()
+    flushMessages(messages)
   },
-  { deep: true },
+)
+
+watch(
+  () => props.theme,
+  (theme) => {
+    if (terminal) {
+      terminal.options.theme = { ...DEFAULT_THEME, ...theme }
+    }
+  },
 )
 </script>
 

@@ -7,9 +7,9 @@ import { FileWatcher } from './FileWatcher'
 export class FileSystemManager {
   private webcontainer: WebContainer
   private events: EventEmitter<PlaygroundEvents>
-  private fileCache: Map<string, { content: string, mtime: number }> = new Map()
+  private fileCache: Map<string, string> = new Map()
+  private knownFiles: Set<string> = new Set()
   private fileWatcher: FileWatcher
-  private isInternalWrite = false
 
   constructor(webcontainer: WebContainer, events: EventEmitter<PlaygroundEvents>) {
     this.webcontainer = webcontainer
@@ -18,16 +18,16 @@ export class FileSystemManager {
   }
 
   async mount(files: FileSystemTree): Promise<void> {
-    // FIX: Clear cache BEFORE mount to prevent stale reads
     this.fileCache.clear()
+    this.knownFiles.clear()
 
     await this.webcontainer.mount(files)
 
     const fileTree = await this.buildFileTree('/')
+    this.syncKnownFiles(fileTree)
     this.events.emit('files:update', fileTree)
     playgroundActions.setFiles(fileTree)
 
-    // Auto-watch the root directory for changes
     await this.fileWatcher.watch('/')
   }
 
@@ -37,7 +37,6 @@ export class FileSystemManager {
    */
   clearCache(): void {
     this.fileCache.clear()
-    console.warn('File cache cleared')
   }
 
   async readFile(path: string): Promise<string> {
@@ -45,13 +44,12 @@ export class FileSystemManager {
       const normalizedPath = this.normalizePath(path)
 
       const cached = this.fileCache.get(normalizedPath)
-
-      if (cached) {
-        return cached.content
+      if (cached !== undefined) {
+        return cached
       }
 
       const content = await this.webcontainer.fs.readFile(normalizedPath, 'utf-8')
-      this.fileCache.set(normalizedPath, { content, mtime: Date.now() })
+      this.fileCache.set(normalizedPath, content)
 
       return content
     }
@@ -68,30 +66,52 @@ export class FileSystemManager {
         throw new Error(`Cannot write to directory: ${path}`)
       }
 
-      // Set flag to prevent circular event loop
-      const wasSilent = this.isInternalWrite
-      this.isInternalWrite = options?.silent ?? false
+      const silent = options?.silent ?? false
+      const isNewFile = !this.knownFiles.has(normalizedPath)
 
-      await this.webcontainer.fs.writeFile(normalizedPath, content)
-
-      this.fileCache.delete(normalizedPath)
-
-      // Only notify file watcher if this is NOT a silent internal write
-      if (!this.isInternalWrite) {
-        this.fileWatcher.notifyChange(normalizedPath, content)
+      const dirPath = normalizedPath.substring(0, normalizedPath.lastIndexOf('/'))
+      if (dirPath && dirPath !== '/') {
+        await this.webcontainer.fs.mkdir(dirPath, { recursive: true })
       }
 
-      // Restore previous state
-      this.isInternalWrite = wasSilent
+      await this.webcontainer.fs.writeFile(normalizedPath, content)
+      this.fileCache.delete(normalizedPath)
+
+      if (isNewFile) {
+        this.knownFiles.add(normalizedPath)
+        const fileTree = await this.getFileTree()
+        this.syncKnownFiles(fileTree)
+        this.events.emit('files:update', fileTree)
+        playgroundActions.setFiles(fileTree)
+      }
+
+      if (!silent) {
+        this.fileWatcher.notifyChange(normalizedPath, content)
+      }
     }
     catch (error) {
-      this.isInternalWrite = false // Reset on error
       throw new Error(`Failed to write file ${path}: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
   }
 
   async removeFile(path: string): Promise<void> {
-    await this.webcontainer.fs.rm(path, { recursive: true, force: true })
+    const normalizedPath = this.normalizePath(path)
+    await this.webcontainer.fs.rm(normalizedPath, { recursive: true, force: true })
+
+    this.fileCache.delete(normalizedPath)
+    this.knownFiles.delete(normalizedPath)
+
+    const prefix = normalizedPath.endsWith('/') ? normalizedPath : `${normalizedPath}/`
+    for (const cachedPath of Array.from(this.fileCache.keys())) {
+      if (cachedPath.startsWith(prefix)) {
+        this.fileCache.delete(cachedPath)
+      }
+    }
+    for (const knownPath of Array.from(this.knownFiles)) {
+      if (knownPath.startsWith(prefix)) {
+        this.knownFiles.delete(knownPath)
+      }
+    }
   }
 
   /**
@@ -109,10 +129,33 @@ export class FileSystemManager {
   }
 
   async getFileTree(): Promise<FileNode[]> {
-    return this.buildFileTree('/', 0)
+    const tree = await this.buildFileTree('/', 0)
+    this.syncKnownFiles(tree)
+    return tree
   }
 
-  private async buildFileTree(dirPath: string, depth: number = 0): Promise<FileNode[]> {
+  private syncKnownFiles(nodes: FileNode[]): void {
+    const next = new Set<string>()
+    const walk = (list: FileNode[]) => {
+      for (const node of list) {
+        if (node.type === 'directory') {
+          if (node.children)
+            walk(node.children)
+        }
+        else {
+          next.add(node.path)
+        }
+      }
+    }
+    walk(nodes)
+    this.knownFiles = next
+  }
+
+  private async buildFileTree(
+    dirPath: string,
+    depth: number = 0,
+    includeDotfiles: boolean = false,
+  ): Promise<FileNode[]> {
     // Guard against unbounded recursion
     const MAX_DEPTH = 10
     if (depth > MAX_DEPTH) {
@@ -128,14 +171,17 @@ export class FileSystemManager {
       const nodes: FileNode[] = []
 
       for (const entry of entries) {
-        if (entry.name === 'node_modules' || entry.name.startsWith('.')) {
+        if (entry.name === 'node_modules' || entry.name === '.git') {
+          continue
+        }
+        if (!includeDotfiles && entry.name.startsWith('.')) {
           continue
         }
 
         const fullPath = dirPath === '/' ? `/${entry.name}` : `${dirPath}/${entry.name}`
 
         if (entry.isDirectory()) {
-          const children = await this.buildFileTree(fullPath, depth + 1)
+          const children = await this.buildFileTree(fullPath, depth + 1, includeDotfiles)
           nodes.push({ name: entry.name, path: fullPath, type: 'directory', children })
         }
         else {
@@ -163,11 +209,11 @@ export class FileSystemManager {
     return path
   }
 
-  async getAllFiles(): Promise<Record<string, string>> {
+  async getAllFiles(options?: { includeDotfiles?: boolean }): Promise<Record<string, string>> {
     const flattenTree = (nodes: FileNode[]): FileNode[] =>
       nodes.flatMap(n => n.type === 'directory' ? flattenTree(n.children ?? []) : [n])
 
-    const tree = await this.getFileTree()
+    const tree = await this.buildFileTree('/', 0, options?.includeDotfiles ?? true)
     const fileNodes = flattenTree(tree)
 
     const entries = await Promise.all(
@@ -184,5 +230,11 @@ export class FileSystemManager {
     )
 
     return Object.fromEntries(entries.filter((e): e is [string, string] => e !== null))
+  }
+
+  destroy(): void {
+    this.fileWatcher.clearAll()
+    this.fileCache.clear()
+    this.knownFiles.clear()
   }
 }

@@ -1,8 +1,27 @@
 import type { PlaygroundSnapshot } from '../engine/types'
 
+function isValidSnapshot(value: unknown): value is PlaygroundSnapshot {
+  if (!value || typeof value !== 'object')
+    return false
+  const candidate = value as Record<string, unknown>
+  return (
+    typeof candidate.version === 'number'
+    && typeof candidate.timestamp === 'number'
+    && !!candidate.files
+    && typeof candidate.files === 'object'
+    && !Array.isArray(candidate.files)
+    && Object.values(candidate.files as Record<string, unknown>).every(v => typeof v === 'string')
+    && Array.isArray(candidate.openTabs)
+    && candidate.openTabs.every(t => typeof t === 'string')
+    && typeof candidate.activeFile === 'string'
+    && typeof candidate.templateId === 'string'
+  )
+}
+
 export class PersistenceManager {
   private storageKey: string
-  private autoSaveInterval: number | null = null
+  private autoSaveInterval: ReturnType<typeof setInterval> | null = null
+  private autoSaveGeneration = 0
 
   constructor(playgroundId: string = 'default') {
     this.storageKey = `playground-${playgroundId}`
@@ -25,7 +44,12 @@ export class PersistenceManager {
       if (!serialized)
         return null
 
-      return JSON.parse(serialized)
+      const parsed: unknown = JSON.parse(serialized)
+      if (!isValidSnapshot(parsed)) {
+        console.warn(`Invalid snapshot stored under "${this.storageKey}", ignoring`)
+        return null
+      }
+      return parsed
     }
     catch (error) {
       console.error('Failed to load snapshot:', error)
@@ -35,10 +59,13 @@ export class PersistenceManager {
 
   enableAutoSave(callback: () => Promise<PlaygroundSnapshot>, interval: number = 30000): void {
     this.disableAutoSave()
+    const generation = this.autoSaveGeneration
 
-    this.autoSaveInterval = window.setInterval(async () => {
+    this.autoSaveInterval = setInterval(async () => {
       try {
         const snapshot = await callback()
+        if (generation !== this.autoSaveGeneration)
+          return
         await this.saveSnapshot(snapshot)
       }
       catch (error) {
@@ -48,14 +75,20 @@ export class PersistenceManager {
   }
 
   disableAutoSave(): void {
-    if (this.autoSaveInterval) {
+    this.autoSaveGeneration++
+    if (this.autoSaveInterval !== null) {
       clearInterval(this.autoSaveInterval)
       this.autoSaveInterval = null
     }
   }
 
   clearSnapshot(): void {
-    localStorage.removeItem(this.storageKey)
+    try {
+      localStorage.removeItem(this.storageKey)
+    }
+    catch (error) {
+      console.warn('Failed to clear snapshot:', error)
+    }
   }
 
   exportSnapshot(snapshot: PlaygroundSnapshot): string {
@@ -64,7 +97,12 @@ export class PersistenceManager {
 
   importSnapshot(data: string): PlaygroundSnapshot | null {
     try {
-      return JSON.parse(data)
+      const parsed: unknown = JSON.parse(data)
+      if (!isValidSnapshot(parsed)) {
+        console.error('Failed to import snapshot: invalid schema')
+        return null
+      }
+      return parsed
     }
     catch (error) {
       console.error('Failed to import snapshot:', error)

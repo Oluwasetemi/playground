@@ -1,28 +1,29 @@
 <script setup lang="ts">
+import type { PlaygroundEngine } from '@setemiojo/playground-core'
+import { useStore } from '@nanostores/vue'
+import { $error } from '@setemiojo/playground-core'
 import { computed, ref, watch } from 'vue'
 import { usePlaygroundContext } from '../context/PlaygroundContext'
 
 const { engine, status, template } = usePlaygroundContext()
+const error = useStore($error)
 const containerRef = ref<HTMLDivElement | null>(null)
-const mounted = ref(false)
+const mountedEngine = ref<PlaygroundEngine | null>(null)
+const hasBeenReady = ref(false)
 
-watch(status, (next, prev) => {
-  if (prev === 'ready' && next !== 'ready')
-    mounted.value = false
-})
-
-watch(engine, () => {
-  mounted.value = false
+watch(status, (next) => {
+  if (next === 'ready')
+    hasBeenReady.value = true
 })
 
 watch(
   [containerRef, engine, status],
   ([container, eng, s]) => {
-    if (container && eng && s === 'ready' && !mounted.value) {
-      mounted.value = true
+    if (container && eng && s === 'ready' && mountedEngine.value !== eng) {
+      mountedEngine.value = eng
       eng.mountEditor(container).catch((err: Error) => {
         console.error('Failed to mount editor:', err)
-        mounted.value = false
+        mountedEngine.value = null
       })
     }
   },
@@ -35,7 +36,9 @@ const isSwitching = computed(() => status.value === 'initializing' || status.val
 const switchingLabel = computed(() =>
   status.value === 'installing'
     ? `Installing ${template.value?.name ?? ''} dependencies…`
-    : `Switching to ${template.value?.name ?? ''}…`,
+    : hasBeenReady.value
+      ? `Switching to ${template.value?.name ?? ''}…`
+      : `Loading ${template.value?.name ?? 'playground'}…`,
 )
 </script>
 
@@ -56,6 +59,15 @@ const switchingLabel = computed(() =>
         </span>
         <span class="editor-switching-label">{{ switchingLabel }}</span>
         <span class="editor-switching-dots"><span /><span /><span /></span>
+      </div>
+    </div>
+    <div
+      v-if="status === 'error'"
+      class="editor-switching-overlay"
+      role="alert"
+    >
+      <div class="editor-switching-card">
+        <span class="editor-switching-label">{{ error?.message || 'Failed to load playground' }}</span>
       </div>
     </div>
   </div>

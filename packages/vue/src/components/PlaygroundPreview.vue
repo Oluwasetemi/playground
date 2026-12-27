@@ -15,28 +15,44 @@ const lastEngine = ref(engine.value)
 // .value required in <script> for ref access; templates auto-unwrap
 const isReady = computed(() => status.value === 'ready' && !!previewUrl.value)
 
+function getSafePreviewUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
 watch(previewUrl, (url) => {
   if (url) {
     inputUrl.value = url
     iframeLoading.value = true
   }
-})
+}, { immediate: true })
 
-watch([engine, previewUrl], ([eng, url]) => {
-  const shouldMount = iframeRef.value && eng && url
+watch([iframeRef, engine, previewUrl], ([iframe, eng, url]) => {
+  const shouldMount = iframe && eng && url
     && (url !== lastUrl.value || eng !== lastEngine.value)
-  if (shouldMount && iframeRef.value) {
-    eng!.mountPreview(iframeRef.value)
-    lastUrl.value = url!
+  if (shouldMount) {
+    eng.mountPreview(iframe)
+    lastUrl.value = url
     lastEngine.value = eng
   }
-}, { flush: 'post' })
+}, { immediate: true, flush: 'post' })
 
 function handleSubmit() {
   if (!iframeRef.value || !inputUrl.value)
     return
+  const safeUrl = getSafePreviewUrl(inputUrl.value)
+  if (!safeUrl)
+    return
   iframeLoading.value = true
-  iframeRef.value.src = inputUrl.value
+  iframeRef.value.src = safeUrl
 }
 
 function handleRefresh() {
@@ -48,7 +64,10 @@ function handleRefresh() {
 }
 
 function openNewTab() {
-  window.open(inputUrl.value || previewUrl.value || '', '_blank')
+  const safeUrl = getSafePreviewUrl(inputUrl.value || previewUrl.value || '')
+  if (safeUrl) {
+    window.open(safeUrl, '_blank', 'noopener,noreferrer')
+  }
 }
 </script>
 
@@ -89,7 +108,7 @@ function openNewTab() {
     </div>
 
     <div class="preview-frame-area">
-      <div v-if="status !== 'ready'" class="loading">
+      <div v-if="!previewUrl || status !== 'ready'" class="loading">
         <template v-if="status === 'initializing'">
           Initializing…
         </template>
@@ -98,6 +117,9 @@ function openNewTab() {
         </template>
         <template v-else-if="status === 'error'">
           Error loading preview
+        </template>
+        <template v-else-if="status === 'ready' && !previewUrl">
+          Waiting for dev server…
         </template>
       </div>
       <iframe

@@ -1,3 +1,5 @@
+import { useStore } from '@nanostores/react'
+import { $error } from '@setemiojo/playground-core'
 import { useEffect, useRef } from 'react'
 import { usePlaygroundContext } from '../context/PlaygroundContext'
 
@@ -11,29 +13,23 @@ function SwitchingIcon() {
 
 export function PlaygroundEditor() {
   const { engine, status, template } = usePlaygroundContext()
+  const error = useStore($error)
   const containerRef = useRef<HTMLDivElement>(null)
-  const mountedRef = useRef(false)
-  const prevStatusRef = useRef(status)
+  const mountedEngineRef = useRef<typeof engine>(null)
+  const hasBeenReadyRef = useRef(false)
 
-  // Reset mountedRef whenever status leaves 'ready' (template switch or re-init)
-  // so that when status returns to 'ready', mountEditor runs again with the new files.
   useEffect(() => {
-    if (prevStatusRef.current === 'ready' && status !== 'ready') {
-      mountedRef.current = false
+    if (status === 'ready') {
+      hasBeenReadyRef.current = true
     }
-    prevStatusRef.current = status
   }, [status])
 
   useEffect(() => {
-    mountedRef.current = false
-  }, [engine])
-
-  useEffect(() => {
-    if (containerRef.current && engine && status === 'ready' && !mountedRef.current) {
-      mountedRef.current = true
-      engine.mountEditor(containerRef.current).catch((error) => {
-        console.error('Failed to mount editor:', error)
-        mountedRef.current = false
+    if (containerRef.current && engine && status === 'ready' && mountedEngineRef.current !== engine) {
+      mountedEngineRef.current = engine
+      engine.mountEditor(containerRef.current).catch((err) => {
+        console.error('Failed to mount editor:', err)
+        mountedEngineRef.current = null
       })
     }
   }, [engine, status])
@@ -42,7 +38,9 @@ export function PlaygroundEditor() {
 
   const switchingLabel = status === 'installing'
     ? `Installing ${template?.name ?? ''} dependencies…`
-    : `Switching to ${template?.name ?? ''}…`
+    : hasBeenReadyRef.current
+      ? `Switching to ${template?.name ?? ''}…`
+      : `Loading ${template?.name ?? 'playground'}…`
 
   return (
     <div className="playground-editor">
@@ -57,6 +55,13 @@ export function PlaygroundEditor() {
               <span />
               <span />
             </span>
+          </div>
+        </div>
+      )}
+      {status === 'error' && (
+        <div className="editor-switching-overlay" role="alert">
+          <div className="editor-switching-card">
+            <span className="editor-switching-label">{error?.message || 'Failed to load playground'}</span>
           </div>
         </div>
       )}

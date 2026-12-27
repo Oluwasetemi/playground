@@ -6,6 +6,19 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['packages/**/*.{test,spec}.{ts,tsx}'],
     exclude: ['**/node_modules/**', '**/dist/**'],
+    projects: [
+      {
+        test: {
+          name: 'unit',
+          globals: true,
+          environment: 'happy-dom',
+          include: ['packages/**/*.{test,spec}.{ts,tsx}'],
+          exclude: ['packages/vue/**', '**/node_modules/**', '**/dist/**'],
+          setupFiles: ['./vitest.setup.ts'],
+        },
+      },
+      './packages/vue/vitest.config.ts',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
@@ -17,6 +30,5 @@ export default defineConfig({
         '**/index.ts',
       ],
     },
-    setupFiles: ['./vitest.setup.ts'],
   },
 })

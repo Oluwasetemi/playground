@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { usePlaygroundContext } from '../context/PlaygroundContext'
 import Terminal from './Terminal.vue'
 
-withDefaults(defineProps<{ defaultTab?: 'result' | 'console' | 'terminal' }>(), { defaultTab: 'result' })
+const props = withDefaults(defineProps<{ defaultTab?: 'result' | 'console' | 'terminal' }>(), { defaultTab: 'result' })
 
 const { engine, previewUrl, status, consoleMessages, clearConsole, terminalMessages } = usePlaygroundContext()
 
@@ -11,7 +11,7 @@ const tabs = ['result', 'console', 'terminal'] as const
 const filterOptions = ['all', 'log', 'warn', 'error', 'info'] as const
 type ConsoleFilter = typeof filterOptions[number]
 
-const activeTab = ref<'result' | 'console' | 'terminal'>('result')
+const activeTab = ref<'result' | 'console' | 'terminal'>(props.defaultTab)
 const filter = ref<ConsoleFilter>('all')
 const inputUrl = ref('')
 const iframeLoading = ref(false)
@@ -25,18 +25,29 @@ const filtered = computed(() =>
   filter.value === 'all' ? consoleMessages.value : consoleMessages.value.filter(m => m.type === filter.value),
 )
 
-// Re-mount the iframe whenever previewUrl becomes non-null (handles template switches
-// where stop() clears the URL to null before the new server fires server-ready).
-// Using flush:'post' ensures iframeRef is attached to the DOM first.
-watch(previewUrl, (url) => {
+function getSafePreviewUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href
+    }
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
+// Re-mount the iframe as soon as iframeRef attaches and whenever engine/previewUrl changes
+watch([iframeRef, engine, previewUrl], ([iframe, eng, url]) => {
   if (!url)
     return
   inputUrl.value = url
   iframeLoading.value = true
-  if (iframeRef.value && engine.value) {
-    engine.value.mountPreview(iframeRef.value)
+  if (iframe && eng) {
+    eng.mountPreview(iframe)
   }
-}, { flush: 'post' })
+}, { immediate: true, flush: 'post' })
 
 watch([() => consoleMessages.value.length, activeTab], ([, tab]) => {
   if (tab === 'console' && consoleRef.value) {
@@ -47,8 +58,11 @@ watch([() => consoleMessages.value.length, activeTab], ([, tab]) => {
 function handleUrlSubmit() {
   if (!iframeRef.value || !inputUrl.value)
     return
+  const safeUrl = getSafePreviewUrl(inputUrl.value)
+  if (!safeUrl)
+    return
   iframeLoading.value = true
-  iframeRef.value.src = inputUrl.value
+  iframeRef.value.src = safeUrl
 }
 
 function handleRefresh() {
@@ -60,7 +74,10 @@ function handleRefresh() {
 }
 
 function openNewTab() {
-  window.open(inputUrl.value || previewUrl.value || '', '_blank')
+  const safeUrl = getSafePreviewUrl(inputUrl.value || previewUrl.value || '')
+  if (safeUrl) {
+    window.open(safeUrl, '_blank', 'noopener,noreferrer')
+  }
 }
 
 function formatTime(ts: number): string {
@@ -72,10 +89,13 @@ function formatTime(ts: number): string {
 <template>
   <div class="playground-panel">
     <div class="playground-panel-header">
-      <div class="playground-panel-tabs">
+      <div class="playground-panel-tabs" role="tablist" aria-label="Output panels">
         <button
           v-for="tab in tabs"
           :key="tab"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab"
           class="playground-panel-tab" :class="[activeTab === tab ? 'active' : '']"
           @click="activeTab = tab"
         >
@@ -105,12 +125,12 @@ function formatTime(ts: number): string {
 
       <div class="playground-panel-actions">
         <template v-if="activeTab === 'result'">
-          <button class="playground-panel-action-btn" :disabled="!isReady" title="Refresh preview" aria-label="Refresh preview" @click="handleRefresh">
+          <button type="button" class="playground-panel-action-btn" :disabled="!isReady" title="Refresh preview" aria-label="Refresh preview" @click="handleRefresh">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
             </svg>
           </button>
-          <button class="playground-panel-action-btn" :disabled="!isReady" title="Open in new tab" aria-label="Open in new tab" @click="openNewTab">
+          <button type="button" class="playground-panel-action-btn" :disabled="!isReady" title="Open in new tab" aria-label="Open in new tab" @click="openNewTab">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
               <polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" />
@@ -121,12 +141,13 @@ function formatTime(ts: number): string {
     </div>
 
     <div class="playground-panel-content">
-      <div class="playground-panel-result" :class="[activeTab === 'result' ? 'active' : '']">
-        <div v-if="status !== 'ready'" class="playground-panel-loading">
+      <div role="tabpanel" class="playground-panel-result" :class="[activeTab === 'result' ? 'active' : '']">
+        <div v-if="!previewUrl || status !== 'ready'" class="playground-panel-loading">
           <span class="playground-panel-loading-text">
             <template v-if="status === 'initializing'">Starting WebContainer…</template>
             <template v-else-if="status === 'installing'">Installing dependencies…</template>
             <template v-else-if="status === 'error'">Failed to load preview</template>
+            <template v-else-if="status === 'ready' && !previewUrl">Waiting for dev server…</template>
           </span>
         </div>
         <iframe
@@ -138,9 +159,9 @@ function formatTime(ts: number): string {
         />
       </div>
 
-      <div class="playground-panel-console" :class="[activeTab === 'console' ? 'active' : '']">
+      <div role="tabpanel" class="playground-panel-console" :class="[activeTab === 'console' ? 'active' : '']">
         <div class="console-toolbar">
-          <button class="console-toolbar-clear" title="Clear console" aria-label="Clear console" @click="clearConsole">
+          <button type="button" class="console-toolbar-clear" title="Clear console" aria-label="Clear console" @click="clearConsole">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10" /><path d="M15 9l-6 6M9 9l6 6" />
             </svg>
@@ -150,6 +171,7 @@ function formatTime(ts: number): string {
             <button
               v-for="f in filterOptions"
               :key="f"
+              type="button"
               class="console-filter-btn" :class="[filter === f ? 'active' : '', f !== 'all' ? f : '']"
               @click="filter = f"
             >
@@ -192,7 +214,7 @@ function formatTime(ts: number): string {
         </div>
       </div>
 
-      <div class="playground-panel-terminal" :class="[activeTab === 'terminal' ? 'active' : '']">
+      <div role="tabpanel" class="playground-panel-terminal" :class="[activeTab === 'terminal' ? 'active' : '']">
         <Terminal :messages="terminalMessages" />
       </div>
     </div>

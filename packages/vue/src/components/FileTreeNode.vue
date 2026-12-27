@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import type { FileNode } from '@setemiojo/playground-core'
 
-defineProps<{ node: FileNode, hiddenFiles: string[] }>()
+defineProps<{ node: FileNode }>()
 defineEmits<{ (e: 'fileClick', path: string): void }>()
 </script>
 
 <template>
-  <div v-if="node.type === 'file'" class="file-node" @click="$emit('fileClick', node.path)">
-    <span class="file-icon">📄</span>
+  <button v-if="node.type === 'file'" type="button" class="file-node" @click="$emit('fileClick', node.path)">
+    <span class="file-icon" aria-hidden="true">📄</span>
     <span class="file-name">{{ node.name }}</span>
-  </div>
+  </button>
   <details v-else class="directory-node" open>
     <summary>
-      <span class="folder-icon">📁</span>
+      <span class="folder-icon" aria-hidden="true">📁</span>
       <span class="folder-name">{{ node.name }}</span>
     </summary>
     <div class="directory-children">
@@ -20,7 +20,6 @@ defineEmits<{ (e: 'fileClick', path: string): void }>()
         v-for="child in node.children"
         :key="child.path"
         :node="child"
-        :hidden-files="hiddenFiles"
         @file-click="$emit('fileClick', $event)"
       />
     </div>
