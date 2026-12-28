@@ -1,5 +1,19 @@
 # @setemiojo/playground-react
 
+## 0.6.0
+
+### Minor Changes
+
+- Lazy-load `@xterm/xterm` and `@xterm/addon-fit` in `Terminal` and defer `<Terminal>` mounting in `PlaygroundPanel` until the Terminal tab is opened (`dist/index.js` reduced from `99.8 KB` to `8.7 KB` gz)
+- Deduplicate playground stylesheet by importing `@setemiojo/playground-core/styles` and include `src/styles` in published package files
+
+### Patch Changes
+
+- Fix review bugs across `usePlayground`, `Terminal`, `PlaygroundPanel`, `PlaygroundPreview`, `PlaygroundEditor`, `PlaygroundTerminal`, `PlaygroundFileTree`, and `ResizablePanel`
+- Add `Terminal` unit tests covering async loading, 1,000-message rollover, clear/reset, ANSI stripping, and in-place theme updates
+- Updated dependencies
+  - `@setemiojo/playground-core@0.6.0`
+
 ## 0.4.0
 
 ### Minor Changes

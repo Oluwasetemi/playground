@@ -1,5 +1,25 @@
 # @setemiojo/playground-core
 
+## 0.6.0
+
+### Minor Changes
+
+- Add `@setemiojo/playground-core/styles` subpath export and include `src/styles` in published package files for shared playground CSS
+- Add `@setemiojo/playground-templates` as a workspace dependency and re-export shared `Template` type
+- Load only the active Prettier parser plugin(s) on demand in `PlaygroundEngine.formatCode()`
+- Lazy-load CodeMirror `css`, `html`, `json`, and `markdown` grammars while keeping `javascript` eager (excludes lazy grammars from the `editor` chunk group)
+- Guard `PlaygroundEngine.preboot()` with `checkPlatformSupport()`
+
+### Patch Changes
+
+- Fix Monaco CDN worker fallback to use jsDelivr `min/vs/base/worker/workerMain.js` with `baseUrl` bootstrap (eliminates 404 worker errors in Next.js)
+- Remove redundant `standaloneServices` dynamic import and add `/* turbopackIgnore: true */` to Vite-only `?worker` imports (eliminates duplicate Monaco chunks and unused worker output in Next.js Turbopack builds)
+- Remove unused `@codemirror/lang-vue` dependency and dead internal utility files (`virtualScroll.ts`, `fileTreeUtils.ts`, `lazyLoader.ts`, `debounceImmediate`)
+- Resolve engine, persistence, preview server, terminal controller, template manager/cache, filesystem/watcher, WebContainer manager, editor adapter/factory, and store bugs from codebase review
+- Add unit test coverage across engine, preview server, terminal controller, template manager, filesystem manager, and WebContainer manager
+- Updated dependencies
+  - `@setemiojo/playground-templates@0.4.2`
+
 ## 0.4.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @setemiojo/playground-templates
 
+## 0.4.2
+
+### Patch Changes
+
+- Fix syntax error in `console-forwarder.ts` (`'\\n'` escaping and rejection serialization)
+- Add unit tests for `console-forwarder.ts` and exclude test files from `tsconfig.json`
+- Add `lint` script
+
 ## 0.3.0
 
 ### Minor Changes
