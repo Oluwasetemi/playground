@@ -1,6 +1,7 @@
 'use client'
 
 import type { Template } from '@setemiojo/playground-templates'
+import { PlaygroundEngine } from '@setemiojo/playground-core'
 import {
   Playground,
   PlaygroundEditor,
@@ -23,6 +24,10 @@ import {
   vueTemplate,
 } from '@setemiojo/playground-templates'
 import { useState } from 'react'
+
+if (typeof window !== 'undefined') {
+  void PlaygroundEngine.preboot().catch(() => {})
+}
 
 const templates: Record<string, Template> = {
   'vanilla': vanillaTemplate,

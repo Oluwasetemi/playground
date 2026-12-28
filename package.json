@@ -10,6 +10,7 @@
   },
   "scripts": {
     "dev": "turbo run dev",
+    "dev:mprocs": "mprocs",
     "build": "turbo run build",
     "test": "vitest",
     "test:run": "vitest run",

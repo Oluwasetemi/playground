@@ -19,7 +19,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { test: /@webcontainer\/api/, name: 'webcontainer' },
-            { test: /@codemirror\//, name: 'editor' },
+            { test: /@codemirror\/(?!lang-(?:css|html|json|markdown)(?:[\\/]|$))/, name: 'editor' },
           ],
         },
       },

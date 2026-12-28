@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Template } from '@setemiojo/playground-templates'
+import { PlaygroundEngine } from '@setemiojo/playground-core'
 import {
   astroTemplate,
   honoTemplate,
@@ -24,6 +25,8 @@ import {
 import { computed, ref } from 'vue'
 
 const props = defineProps<{ templateKey: string, direction: 'horizontal' | 'vertical', editorType: 'codemirror' | 'monaco' }>()
+
+void PlaygroundEngine.preboot().catch(() => {})
 
 const templateMap: Record<string, Template> = {
   'vanilla': vanillaTemplate,
@@ -64,42 +67,44 @@ function toggleSidebar() {
 </script>
 
 <template>
-  <Playground :template="template" :options="options" class="playground-mount">
-    <div class="playground">
-      <PlaygroundHeader
-        :title="title"
-        :on-toggle-sidebar="toggleSidebar"
-        :show-sidebar="showSidebar"
-      />
-      <div class="playground-content">
-        <aside v-if="showSidebar" class="playground-sidebar">
-          <PlaygroundFileTree />
-        </aside>
-        <ResizablePanel
-          :direction="direction"
-          :responsive="true"
-          :responsive-breakpoint="768"
-          :initial-size="50"
-          :mobile-initial-size="45"
-          :min-size="20"
-          :max-size="80"
-          storage-key="nuxt-demo-panel-size"
-          class="playground-main"
-        >
-          <template #first>
-            <div class="playground-editor-section">
-              <PlaygroundEditor />
-            </div>
-          </template>
-          <template #second>
-            <div class="playground-preview-section">
-              <PlaygroundPanel />
-            </div>
-          </template>
-        </ResizablePanel>
+  <div class="playground-mount">
+    <Playground :template="template" :options="options">
+      <div class="playground">
+        <PlaygroundHeader
+          :title="title"
+          :on-toggle-sidebar="toggleSidebar"
+          :show-sidebar="showSidebar"
+        />
+        <div class="playground-content">
+          <aside v-if="showSidebar" class="playground-sidebar">
+            <PlaygroundFileTree />
+          </aside>
+          <ResizablePanel
+            :direction="direction"
+            :responsive="true"
+            :responsive-breakpoint="768"
+            :initial-size="50"
+            :mobile-initial-size="45"
+            :min-size="20"
+            :max-size="80"
+            storage-key="nuxt-demo-panel-size"
+            class="playground-main"
+          >
+            <template #first>
+              <div class="playground-editor-section">
+                <PlaygroundEditor />
+              </div>
+            </template>
+            <template #second>
+              <div class="playground-preview-section">
+                <PlaygroundPanel />
+              </div>
+            </template>
+          </ResizablePanel>
+        </div>
       </div>
-    </div>
-  </Playground>
+    </Playground>
+  </div>
 </template>
 
 <style scoped>

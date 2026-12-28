@@ -32,15 +32,16 @@ export default defineConfig({
       '@setemiojo/playground-core',
       '@setemiojo/playground-react',
       '@setemiojo/playground-templates',
+      'monaco-editor',
     ],
   },
   build: {
-    // Ensure proper chunking to avoid duplicate React
+    // Ensure proper chunking to avoid duplicate React (do not match packages/react)
     rollupOptions: {
       output: {
         codeSplitting: {
           groups: [
-            { test: /react-dom|\/react\//, name: 'react' },
+            { test: /[\\/]node_modules[\\/](react|react-dom)[\\/]/, name: 'react' },
           ],
         },
       },

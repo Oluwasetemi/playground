@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { FitAddon } from '@xterm/addon-fit'
-import { Terminal as XTerm } from '@xterm/xterm'
+import type { FitAddon } from '@xterm/addon-fit'
+import type { Terminal as XTerm } from '@xterm/xterm'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import '@xterm/xterm/css/xterm.css'
 
@@ -74,6 +74,7 @@ let fitAddon: FitAddon | null = null
 let observer: ResizeObserver | null = null
 let lastMessageRef: TerminalMessage | null = null
 let rafId: number | null = null
+let unmounted = false
 
 function handleResize() {
   if (rafId !== null) {
@@ -117,11 +118,30 @@ function flushMessages(messages: TerminalMessage[]) {
   handleResize()
 }
 
-onMounted(() => {
+onMounted(async () => {
   if (!containerRef.value)
     return
 
-  terminal = new XTerm({
+  let loaded: [{ Terminal: typeof XTerm }, { FitAddon: typeof FitAddon }]
+  try {
+    loaded = await Promise.all([
+      import('@xterm/xterm'),
+      import('@xterm/addon-fit'),
+    ])
+  }
+  catch (err) {
+    if (!unmounted) {
+      console.error('Failed to load terminal:', err)
+    }
+    return
+  }
+
+  if (unmounted || !containerRef.value)
+    return
+
+  const [{ Terminal: XTermCtor }, { FitAddon: FitAddonCtor }] = loaded
+
+  terminal = new XTermCtor({
     theme: { ...DEFAULT_THEME, ...props.theme },
     fontFamily: props.fontFamily,
     fontSize: props.fontSize,
@@ -133,7 +153,7 @@ onMounted(() => {
     scrollback: 5000,
   })
 
-  fitAddon = new FitAddon()
+  fitAddon = new FitAddonCtor()
   terminal.loadAddon(fitAddon)
   terminal.open(containerRef.value)
 
@@ -147,6 +167,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  unmounted = true
   if (rafId !== null) {
     cancelAnimationFrame(rafId)
     rafId = null

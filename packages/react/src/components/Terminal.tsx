@@ -1,5 +1,5 @@
-import { FitAddon } from '@xterm/addon-fit'
-import { Terminal as XTerm } from '@xterm/xterm'
+import type { FitAddon } from '@xterm/addon-fit'
+import type { Terminal as XTerm } from '@xterm/xterm'
 import { useCallback, useEffect, useRef } from 'react'
 import '@xterm/xterm/css/xterm.css'
 
@@ -88,55 +88,108 @@ export function Terminal({
   const fitAddonRef = useRef<FitAddon | null>(null)
   const lastMessageRef = useRef<NonNullable<TerminalProps['messages']>[number] | null>(null)
   const resizeRafRef = useRef<number | null>(null)
+  const messagesRef = useRef(messages)
+  const themeRef = useRef(theme)
 
-  // Initialize terminal (do not depend on theme identity to avoid recreating xterm on inline objects)
+  messagesRef.current = messages
+  themeRef.current = theme
+
+  const flushMessages = useCallback((terminal: XTerm, nextMessages: NonNullable<TerminalProps['messages']>) => {
+    if (nextMessages.length === 0) {
+      terminal.clear()
+      lastMessageRef.current = null
+      return
+    }
+
+    let newMessages = nextMessages
+    if (lastMessageRef.current !== null) {
+      const lastIndex = nextMessages.lastIndexOf(lastMessageRef.current)
+      if (lastIndex !== -1) {
+        newMessages = nextMessages.slice(lastIndex + 1)
+      }
+      else {
+        terminal.clear()
+      }
+    }
+
+    for (const msg of newMessages) {
+      terminal.write(stripCursorControls(msg.text))
+    }
+
+    lastMessageRef.current = nextMessages[nextMessages.length - 1]
+  }, [])
+
+  // Lazily load and initialize xterm only when Terminal mounts (do not depend on theme identity)
   useEffect(() => {
-    if (!containerRef.current)
+    const container = containerRef.current
+    if (!container)
       return
 
-    const terminal = new XTerm({
-      theme: DEFAULT_THEME,
-      fontFamily,
-      fontSize,
-      lineHeight,
-      cursorBlink: false,
-      cursorStyle: 'block',
-      disableStdin: true,
-      convertEol: true,
-      scrollback: 5000,
-    })
+    let cancelled = false
+    let rafId: number | null = null
+    let instance: XTerm | null = null
 
-    const fitAddon = new FitAddon()
-    terminal.loadAddon(fitAddon)
+    void Promise.all([
+      import('@xterm/xterm'),
+      import('@xterm/addon-fit'),
+    ]).then(([{ Terminal: XTermCtor }, { FitAddon: FitAddonCtor }]) => {
+      if (cancelled || !containerRef.current)
+        return
 
-    terminal.open(containerRef.current)
+      const terminal = new XTermCtor({
+        theme: { ...DEFAULT_THEME, ...themeRef.current },
+        fontFamily,
+        fontSize,
+        lineHeight,
+        cursorBlink: false,
+        cursorStyle: 'block',
+        disableStdin: true,
+        convertEol: true,
+        scrollback: 5000,
+      })
 
-    // Defer initial fit — cancel if component unmounts before frame fires.
-    const rafId = requestAnimationFrame(() => {
-      try {
-        fitAddon.fit()
+      const fitAddon = new FitAddonCtor()
+      terminal.loadAddon(fitAddon)
+
+      terminal.open(containerRef.current)
+
+      instance = terminal
+      terminalRef.current = terminal
+      fitAddonRef.current = fitAddon
+      lastMessageRef.current = null
+      flushMessages(terminal, messagesRef.current)
+
+      // Defer initial fit — cancel if component unmounts before frame fires.
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        try {
+          fitAddon.fit()
+        }
+        catch {
+          // terminal may have been disposed before the frame ran
+        }
+      })
+    }).catch((err) => {
+      if (!cancelled) {
+        console.error('Failed to load terminal:', err)
       }
-      catch {
-        // terminal may have been disposed before the frame ran
-      }
     })
-
-    terminalRef.current = terminal
-    fitAddonRef.current = fitAddon
-    lastMessageRef.current = null
 
     return () => {
-      cancelAnimationFrame(rafId)
+      cancelled = true
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId)
+      }
       if (resizeRafRef.current !== null) {
         cancelAnimationFrame(resizeRafRef.current)
         resizeRafRef.current = null
       }
-      terminal.dispose()
+      instance?.dispose()
       terminalRef.current = null
       fitAddonRef.current = null
       lastMessageRef.current = null
     }
-  }, [fontFamily, fontSize, lineHeight])
+  }, [fontFamily, fontSize, lineHeight, flushMessages])
 
   // Apply theme updates in place
   useEffect(() => {
@@ -188,29 +241,8 @@ export function Terminal({
     if (!terminal)
       return
 
-    if (messages.length === 0) {
-      terminal.clear()
-      lastMessageRef.current = null
-      return
-    }
-
-    let newMessages = messages
-    if (lastMessageRef.current !== null) {
-      const lastIndex = messages.lastIndexOf(lastMessageRef.current)
-      if (lastIndex !== -1) {
-        newMessages = messages.slice(lastIndex + 1)
-      }
-      else {
-        terminal.clear()
-      }
-    }
-
-    for (const msg of newMessages) {
-      terminal.write(stripCursorControls(msg.text))
-    }
-
-    lastMessageRef.current = messages[messages.length - 1]
-  }, [messages])
+    flushMessages(terminal, messages)
+  }, [messages, flushMessages])
 
   // Fit terminal when messages change (content might affect size)
   useEffect(() => {

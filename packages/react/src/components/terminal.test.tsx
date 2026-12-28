@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from './Terminal'
 
@@ -50,7 +50,7 @@ describe('terminal', () => {
     globalThis.ResizeObserver = originalResizeObserver
   })
 
-  it('continues rendering past 1,000 capped messages and clears on empty array', () => {
+  it('continues rendering past 1,000 capped messages and clears on empty array', async () => {
     let msgs = Array.from({ length: 1000 }, (_, i) => ({
       type: 'stdout' as const,
       text: `msg-${i}`,
@@ -58,7 +58,7 @@ describe('terminal', () => {
     }))
 
     const { rerender, unmount } = render(<Terminal messages={msgs} />)
-    expect(terminalInstances).toHaveLength(1)
+    await waitFor(() => expect(terminalInstances).toHaveLength(1))
     const term = terminalInstances[0]
     expect(term.write).toHaveBeenCalledTimes(1000)
 
@@ -82,11 +82,11 @@ describe('terminal', () => {
     expect(term.dispose).toHaveBeenCalledTimes(1)
   })
 
-  it('updates theme in place without recreating the xterm instance and strips ANSI cursor controls', () => {
+  it('updates theme in place without recreating the xterm instance and strips ANSI cursor controls', async () => {
     const messages = [{ type: 'stdout' as const, text: '\x1B[2A\x1B[2Kready', timestamp: 1 }]
     const { rerender } = render(<Terminal messages={messages} theme={{ background: '#111111' }} />)
 
-    expect(terminalInstances).toHaveLength(1)
+    await waitFor(() => expect(terminalInstances).toHaveLength(1))
     const term = terminalInstances[0]
     expect(term.write).toHaveBeenCalledWith('ready')
 

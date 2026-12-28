@@ -63,7 +63,10 @@ describe('vue Terminal', () => {
       render: () => h(Terminal, { messages: messages.value, theme: theme.value }),
     })
     app.mount(container)
-    await nextTick()
+    for (let i = 0; i < 10 && terminalInstances.length === 0; i++) {
+      await Promise.resolve()
+      await nextTick()
+    }
 
     expect(terminalInstances).toHaveLength(1)
     const term = terminalInstances[0]

@@ -93,6 +93,7 @@ function ExternalLinkIcon() {
 export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps) {
   const { engine, previewUrl, status, consoleMessages, clearConsole, terminalMessages } = usePlaygroundContext()
   const [activeTab, setActiveTab] = useState<PanelTab>(defaultTab)
+  const [terminalMounted, setTerminalMounted] = useState(defaultTab === 'terminal')
   const [filter, setFilter] = useState<ConsoleFilter>('all')
   const [inputUrl, setInputUrl] = useState('')
   const [iframeLoading, setIframeLoading] = useState(false)
@@ -187,7 +188,10 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
             role="tab"
             aria-selected={activeTab === 'terminal'}
             className={`playground-panel-tab ${activeTab === 'terminal' ? 'active' : ''}`}
-            onClick={() => setActiveTab('terminal')}
+            onClick={() => {
+              setTerminalMounted(true)
+              setActiveTab('terminal')
+            }}
           >
             Terminal
           </button>
@@ -333,7 +337,7 @@ export function PlaygroundPanel({ defaultTab = 'result' }: PlaygroundPanelProps)
           role="tabpanel"
           className={`playground-panel-terminal ${activeTab === 'terminal' ? 'active' : ''}`}
         >
-          <Terminal messages={terminalMessages} />
+          {terminalMounted && <Terminal messages={terminalMessages} />}
         </div>
       </div>
     </div>

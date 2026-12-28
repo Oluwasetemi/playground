@@ -64,6 +64,9 @@ export class PlaygroundEngine {
   }
 
   static async preboot(): Promise<void> {
+    checkPlatformSupport()
+    if (!$isPlatformSupported.get())
+      return
     await WebContainerManager.preboot()
   }
 
@@ -456,33 +459,52 @@ export class PlaygroundEngine {
     }
 
     try {
-      const [prettier, babelPlugin, estreePlugin, htmlPlugin, postcssPlugin, tsPlugin]
-        = await Promise.all([
-          import('prettier'),
-          import('prettier/plugins/babel'),
-          import('prettier/plugins/estree'),
-          import('prettier/plugins/html'),
-          import('prettier/plugins/postcss'),
-          import('prettier/plugins/typescript'),
-        ])
+      const resolvePrettier = (mod: typeof import('prettier') & { default?: typeof import('prettier') }): Pick<typeof import('prettier'), 'format'> =>
+        mod.default ?? mod
 
-      const parserMap: Record<string, ParserEntry> = {
-        babel: { parser: 'babel', plugins: [babelPlugin.default, estreePlugin.default] },
-        typescript: { parser: 'typescript', plugins: [tsPlugin.default, estreePlugin.default] },
-        html: { parser: 'html', plugins: [htmlPlugin.default] },
-        vue: { parser: 'vue', plugins: [htmlPlugin.default] },
-        css: { parser: 'css', plugins: [postcssPlugin.default] },
-        scss: { parser: 'scss', plugins: [postcssPlugin.default] },
-        less: { parser: 'less', plugins: [postcssPlugin.default] },
+      const loadPrettier = async (): Promise<ParserEntry & { prettier: Pick<typeof import('prettier'), 'format'> }> => {
+        switch (parser) {
+          case 'babel': {
+            const [prettier, babelPlugin, estreePlugin] = await Promise.all([
+              import('prettier'),
+              import('prettier/plugins/babel'),
+              import('prettier/plugins/estree'),
+            ])
+            return { prettier: resolvePrettier(prettier), parser: 'babel', plugins: [babelPlugin.default, estreePlugin.default] }
+          }
+          case 'typescript': {
+            const [prettier, tsPlugin, estreePlugin] = await Promise.all([
+              import('prettier'),
+              import('prettier/plugins/typescript'),
+              import('prettier/plugins/estree'),
+            ])
+            return { prettier: resolvePrettier(prettier), parser: 'typescript', plugins: [tsPlugin.default, estreePlugin.default] }
+          }
+          case 'html':
+          case 'vue': {
+            const [prettier, htmlPlugin] = await Promise.all([
+              import('prettier'),
+              import('prettier/plugins/html'),
+            ])
+            return { prettier: resolvePrettier(prettier), parser, plugins: [htmlPlugin.default] }
+          }
+          case 'css':
+          case 'scss':
+          case 'less': {
+            const [prettier, postcssPlugin] = await Promise.all([
+              import('prettier'),
+              import('prettier/plugins/postcss'),
+            ])
+            return { prettier: resolvePrettier(prettier), parser, plugins: [postcssPlugin.default] }
+          }
+          default:
+            throw new Error(`No Prettier config for parser: ${parser}`)
+        }
       }
 
-      const entry = parserMap[parser]
-      if (!entry) {
-        console.warn(`No Prettier config for parser: ${parser}`)
-        return
-      }
+      const entry = await loadPrettier()
 
-      const formattedCode = await prettier.default.format(content, {
+      const formattedCode = await entry.prettier.format(content, {
         parser: entry.parser,
         plugins: entry.plugins,
         tabWidth: 2,

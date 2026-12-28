@@ -358,6 +358,7 @@ describe('playgroundEngine', () => {
       engine = new PlaygroundEngine()
 
       await expect(engine.initialize(template)).rejects.toThrow('iOS or iPadOS')
+      await PlaygroundEngine.preboot()
       expect(bootSpy).not.toHaveBeenCalled()
     }
     finally {
@@ -365,6 +366,55 @@ describe('playgroundEngine', () => {
         Object.defineProperty(globalThis, 'navigator', originalDescriptor)
       }
       $isPlatformSupported.set(true)
+    }
+  })
+
+  it('loads only the postcss plugin when formatting css files', async () => {
+    const { wc } = createInMemoryWebContainer()
+    bootSpy.mockResolvedValue(wc)
+    const formatMock = vi.fn(async (code: string) => `${code.trim()}\n`)
+    const postcssPlugin = { name: 'postcss' }
+    const babelSpy = vi.fn(() => ({ default: {} }))
+    const tsSpy = vi.fn(() => ({ default: {} }))
+    const htmlSpy = vi.fn(() => ({ default: {} }))
+
+    vi.doMock('prettier', () => ({ default: { format: formatMock } }))
+    vi.doMock('prettier/plugins/postcss', () => ({ default: postcssPlugin }))
+    vi.doMock('prettier/plugins/babel', babelSpy)
+    vi.doMock('prettier/plugins/typescript', tsSpy)
+    vi.doMock('prettier/plugins/html', htmlSpy)
+
+    try {
+      const template = makeTemplate('fmt-css', {
+        'style.css': { file: { contents: 'a{color:red}' } },
+      }, {}, {}, '/style.css')
+      engine = new PlaygroundEngine()
+      await engine.initialize(template)
+
+      const internalEditor = (engine as unknown as {
+        editor: { getActiveFile: () => string, getContent: () => string, setContent: (v: string) => void }
+      }).editor
+      vi.spyOn(internalEditor, 'getActiveFile').mockReturnValue('/style.css')
+      vi.spyOn(internalEditor, 'getContent').mockReturnValue('a{color:red}')
+      const setContentSpy = vi.spyOn(internalEditor, 'setContent').mockImplementation(() => {})
+
+      await engine.formatCode()
+
+      expect(formatMock).toHaveBeenCalledWith('a{color:red}', expect.objectContaining({
+        parser: 'css',
+        plugins: [postcssPlugin],
+      }))
+      expect(setContentSpy).toHaveBeenCalledWith('a{color:red}\n')
+      expect(babelSpy).not.toHaveBeenCalled()
+      expect(tsSpy).not.toHaveBeenCalled()
+      expect(htmlSpy).not.toHaveBeenCalled()
+    }
+    finally {
+      vi.doUnmock('prettier')
+      vi.doUnmock('prettier/plugins/postcss')
+      vi.doUnmock('prettier/plugins/babel')
+      vi.doUnmock('prettier/plugins/typescript')
+      vi.doUnmock('prettier/plugins/html')
     }
   })
 })

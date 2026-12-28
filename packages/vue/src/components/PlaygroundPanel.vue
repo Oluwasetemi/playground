@@ -12,6 +12,7 @@ const filterOptions = ['all', 'log', 'warn', 'error', 'info'] as const
 type ConsoleFilter = typeof filterOptions[number]
 
 const activeTab = ref<'result' | 'console' | 'terminal'>(props.defaultTab)
+const terminalMounted = ref(props.defaultTab === 'terminal')
 const filter = ref<ConsoleFilter>('all')
 const inputUrl = ref('')
 const iframeLoading = ref(false)
@@ -97,7 +98,7 @@ function formatTime(ts: number): string {
           role="tab"
           :aria-selected="activeTab === tab"
           class="playground-panel-tab" :class="[activeTab === tab ? 'active' : '']"
-          @click="activeTab = tab"
+          @click="activeTab = tab; if (tab === 'terminal') terminalMounted = true"
         >
           {{ tab.charAt(0).toUpperCase() + tab.slice(1) }}
           <span
@@ -215,7 +216,7 @@ function formatTime(ts: number): string {
       </div>
 
       <div role="tabpanel" class="playground-panel-terminal" :class="[activeTab === 'terminal' ? 'active' : '']">
-        <Terminal :messages="terminalMessages" />
+        <Terminal v-if="terminalMounted" :messages="terminalMessages" />
       </div>
     </div>
   </div>

@@ -4,11 +4,7 @@ import type { PlaygroundEvents } from '../engine/types'
 import type { EditorAdapter, EditorOptions } from './EditorAdapter'
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { css } from '@codemirror/lang-css'
-import { html } from '@codemirror/lang-html'
 import { javascript } from '@codemirror/lang-javascript'
-import { json } from '@codemirror/lang-json'
-import { markdown } from '@codemirror/lang-markdown'
 import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState } from '@codemirror/state'
@@ -32,6 +28,8 @@ export class CodeMirrorEditor implements EditorAdapter {
   private themeCompartment: Compartment
   private languageCompartment: Compartment
   private showLineNumbers: boolean = true
+  private languageRequestId = 0
+  private static grammarCache = new Map<string, () => Extension>()
 
   constructor(events: EventEmitter<PlaygroundEvents>) {
     this.events = events
@@ -138,7 +136,8 @@ export class CodeMirrorEditor implements EditorAdapter {
     this.activeFile = path
     this.openTabs.add(path)
 
-    const languageExtension = this.getLanguageExtension(path)
+    const requestId = ++this.languageRequestId
+    const syncLanguage = this.getLanguageExtension(path)
     const existingState = this.states.get(path)
 
     if (existingState) {
@@ -151,7 +150,7 @@ export class CodeMirrorEditor implements EditorAdapter {
             insert: content,
           },
           effects: [
-            this.languageCompartment.reconfigure(languageExtension),
+            ...(syncLanguage ? [this.languageCompartment.reconfigure(syncLanguage)] : []),
             this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
             this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
           ],
@@ -160,6 +159,7 @@ export class CodeMirrorEditor implements EditorAdapter {
       else {
         this.view.dispatch({
           effects: [
+            ...(syncLanguage ? [this.languageCompartment.reconfigure(syncLanguage)] : []),
             this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
             this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
           ],
@@ -174,12 +174,22 @@ export class CodeMirrorEditor implements EditorAdapter {
       this.view.setState(nextState)
       this.view.dispatch({
         effects: [
-          this.languageCompartment.reconfigure(languageExtension),
+          ...(syncLanguage ? [this.languageCompartment.reconfigure(syncLanguage)] : []),
           this.lineNumbersCompartment.reconfigure(this.showLineNumbers ? lineNumbers() : []),
           this.themeCompartment.reconfigure(this.theme === 'dark' ? oneDark : []),
         ],
       })
       this.states.set(path, this.view.state)
+    }
+
+    if (!syncLanguage) {
+      const loaded = await this.loadLanguageExtension(path)
+      if (loaded && requestId === this.languageRequestId && this.view && this.activeFile === path) {
+        this.view.dispatch({
+          effects: this.languageCompartment.reconfigure(loaded),
+        })
+        this.states.set(path, this.view.state)
+      }
     }
   }
 
@@ -297,9 +307,10 @@ export class CodeMirrorEditor implements EditorAdapter {
   }
 
   /**
-   * Get the appropriate language extension based on file extension
+   * Return an immediately available language extension, or null when a lazy
+   * grammar needs to be imported on demand.
    */
-  private getLanguageExtension(path: string): Extension {
+  private getLanguageExtension(path: string): Extension | null {
     const ext = path.split('.').pop()?.toLowerCase()
 
     switch (ext) {
@@ -316,18 +327,18 @@ export class CodeMirrorEditor implements EditorAdapter {
       case 'tsx':
         return javascript({ jsx: true, typescript: true })
       case 'json':
-        return json()
       case 'html':
       case 'htm':
       case 'xml':
-        return html()
       case 'css':
       case 'scss':
       case 'less':
-        return css()
       case 'md':
-      case 'markdown':
-        return markdown()
+      case 'markdown': {
+        const key = this.getGrammarCacheKey(ext)
+        const cached = key ? CodeMirrorEditor.grammarCache.get(key) : undefined
+        return cached ? cached() : null
+      }
       case 'vue':
       case 'svelte':
       case 'astro':
@@ -335,5 +346,63 @@ export class CodeMirrorEditor implements EditorAdapter {
         // Safe fallback for SFC/unknown files (avoids @codemirror/lang-vue/@lezer mismatch)
         return javascript({ jsx: true, typescript: true })
     }
+  }
+
+  private getGrammarCacheKey(ext: string): 'json' | 'html' | 'css' | 'markdown' | null {
+    switch (ext) {
+      case 'json':
+        return 'json'
+      case 'html':
+      case 'htm':
+      case 'xml':
+        return 'html'
+      case 'css':
+      case 'scss':
+      case 'less':
+        return 'css'
+      case 'md':
+      case 'markdown':
+        return 'markdown'
+      default:
+        return null
+    }
+  }
+
+  private async loadLanguageExtension(path: string): Promise<Extension | null> {
+    const ext = path.split('.').pop()?.toLowerCase()
+    const key = ext ? this.getGrammarCacheKey(ext) : null
+    if (!key)
+      return null
+
+    const cached = CodeMirrorEditor.grammarCache.get(key)
+    if (cached)
+      return cached()
+
+    let factory: () => Extension
+    switch (key) {
+      case 'json': {
+        const { json } = await import('@codemirror/lang-json')
+        factory = json
+        break
+      }
+      case 'html': {
+        const { html } = await import('@codemirror/lang-html')
+        factory = html
+        break
+      }
+      case 'css': {
+        const { css } = await import('@codemirror/lang-css')
+        factory = css
+        break
+      }
+      case 'markdown': {
+        const { markdown } = await import('@codemirror/lang-markdown')
+        factory = markdown
+        break
+      }
+    }
+
+    CodeMirrorEditor.grammarCache.set(key, factory)
+    return factory()
   }
 }
