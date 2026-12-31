@@ -12,6 +12,7 @@ A full-featured, in-browser code playground powered by [WebContainers](https://w
 |---|---|---|
 | [`@setemiojo/playground-core`](#core) | [![npm](https://img.shields.io/npm/v/@setemiojo/playground-core)](https://www.npmjs.com/package/@setemiojo/playground-core) | Framework-agnostic engine |
 | [`@setemiojo/playground-react`](#react) | [![npm](https://img.shields.io/npm/v/@setemiojo/playground-react)](https://www.npmjs.com/package/@setemiojo/playground-react) | React components and hooks |
+| [`@setemiojo/playground-vue`](packages/vue/README.md) | [![npm](https://img.shields.io/npm/v/@setemiojo/playground-vue)](https://www.npmjs.com/package/@setemiojo/playground-vue) | Vue 3 components and composables |
 | [`@setemiojo/playground-templates`](#templates) | [![npm](https://img.shields.io/npm/v/@setemiojo/playground-templates)](https://www.npmjs.com/package/@setemiojo/playground-templates) | Built-in project templates |
 
 ---
@@ -48,12 +49,12 @@ import '@setemiojo/playground-react/styles'
 export default function App() {
   return (
     <Playground template={reactTemplate} options={{ autoSave: true }}>
-      <ResizablePanel
-        firstPanel={<PlaygroundEditor />}
-        secondPanel={<PlaygroundPanel />}
-        direction="horizontal"
-        initialSize={50}
-      />
+      <div className="playground" style={{ height: '100vh' }}>
+        <ResizablePanel
+          firstPanel={<PlaygroundEditor />}
+          secondPanel={<PlaygroundPanel />}
+        />
+      </div>
     </Playground>
   )
 }
@@ -126,7 +127,7 @@ import { Playground } from '@setemiojo/playground-react'
 interface PlaygroundOptions {
   theme?: 'light' | 'dark'
   autoSave?: boolean           // persist edits to localStorage (default: false)
-  autoSaveInterval?: number    // ms between auto-saves (default: 2000)
+  autoSaveInterval?: number    // ms between auto-saves (default: 30000)
   showLineNumbers?: boolean    // (default: true)
   editor?: 'codemirror' | 'monaco'  // (default: 'codemirror')
   editorOptions?: {
@@ -183,7 +184,7 @@ Renders the virtual filesystem as a clickable tree. Clicking a file opens it in 
 
 #### `<PlaygroundHeader>`
 
-Status indicator, title, and sidebar toggle button.
+Title and action buttons: sidebar toggle, line numbers, format, reset, and open in StackBlitz.
 
 ```tsx
 <PlaygroundHeader
@@ -217,7 +218,7 @@ Standalone iframe preview — the same iframe that appears inside `<PlaygroundPa
 
 #### `<PlaygroundTerminal>`
 
-Pre-wired terminal that reads `terminalMessages` from context and renders them via xterm.js. Use this inside a custom layout when you don't want the full `<PlaygroundPanel>`.
+Process and console output, written as plain text by the engine. For an xterm.js terminal, use `<Terminal>` below. Use this inside a custom layout when you don't want the full `<PlaygroundPanel>`.
 
 ```tsx
 <PlaygroundTerminal />
@@ -227,7 +228,7 @@ Pre-wired terminal that reads `terminalMessages` from context and renders them v
 
 #### `<PlaygroundToolbar>`
 
-Format, reset, and open-in-StackBlitz action buttons. Reads `formatCode`, `resetCode`, and `openInStackBlitz` from context.
+A save button and the current status. For the format, reset and open-in-StackBlitz buttons, use `<PlaygroundHeader>`.
 
 ```tsx
 <PlaygroundToolbar />
@@ -442,7 +443,7 @@ The stylesheet (`@setemiojo/playground-react/styles`) applies scoped class names
 .playground-panel           /* the tabbed output panel */
 .playground-panel-tabs      /* the tab bar */
 .playground-panel-content   /* panel body */
-.playground-editor-container
+.playground-editor
 .playground-file-tree
 .playground-terminal-container
 
@@ -457,8 +458,8 @@ The stylesheet (`@setemiojo/playground-react/styles`) applies scoped class names
 .playground-header
 
 /* Resizable split */
-.playground-resizable
-.playground-resizer          /* drag handle */
+.resizable-panel
+.resizable-panel-resizer     /* drag handle */
 ```
 
 All class names are un-scoped — override them in your own stylesheet by adding specificity:
@@ -515,7 +516,6 @@ engine.on('file:change',     (path, content) => { })
 engine.on('files:update',    files => { })
 engine.on('preview:ready',   url => { })
 engine.on('error',           err => { })
-engine.on('install:progress', ({ current, total }) => { })
 
 // File operations
 await engine.updateFile('/src/App.tsx', newContent)
@@ -571,7 +571,6 @@ const cache = PlaygroundEngine.getTemplateCache()
 | `console:message` | `(message: ConsoleMessage) => void` | `console.*` call from inside the preview iframe |
 | `process:output` | `(output: ProcessOutput) => void` | stdout/stderr from the dev server process |
 | `error` | `(error: Error) => void` | Engine-level error |
-| `install:progress` | `({ current: number, total: number }) => void` | npm install progress |
 
 ---
 
@@ -582,7 +581,7 @@ initializing  →  installing  →  ready
                               ↘ error
 ```
 
-`status:change` fires on every transition. `ready` means the dev server is running and `previewUrl` is set.
+`status:change` fires on every transition. `ready` means the dev server has been started. Wait for `preview:ready`, or for `previewUrl` to be set, before relying on the preview.
 
 ---
 
@@ -593,7 +592,7 @@ Two built-in adapters, both implementing `EditorAdapter`.
 | | CodeMirror 6 | Monaco |
 |---|---|---|
 | Bundle impact | ~250 kB gzipped | ~3.5 MB (lazy-loaded on first use) |
-| IntelliSense / autocomplete | No | Yes |
+| Completion | Basic autocomplete | IntelliSense |
 | Peer dependency | — | `monaco-editor ≥ 0.45.0` |
 
 ```ts
@@ -664,8 +663,7 @@ const files  = useStore($files)
 const unsub = $playgroundStatus.subscribe(s => console.log(s))
 
 // Vanilla — read current value
-import { get } from 'nanostores'
-const current = get($playgroundStatus)
+const current = $playgroundStatus.get()
 ```
 
 Available atoms:
@@ -675,7 +673,7 @@ Available atoms:
 | `$playgroundStatus` | `PlaygroundStatus` | Current engine lifecycle state |
 | `$files` | `FileNode[]` | Virtual filesystem tree |
 | `$previewUrl` | `string \| null` | Dev server URL |
-| `$bootStatus` | `'booting' \| 'ready' \| 'blocked'` | WebContainer boot status (`blocked` on iOS) |
+| `$bootStatus` | `'unknown' \| 'booting' \| 'booted' \| 'blocked'` | WebContainer boot status (`blocked` on iOS) |
 
 ---
 
@@ -875,21 +873,7 @@ createRoot(document.getElementById('root')).render(<App />);`,
 
 #### Console output bridging
 
-To capture `console.log` calls from the preview iframe in the playground's Console tab, inject the console forwarder script into your template's `index.html`:
-
-```ts
-import { CONSOLE_FORWARDER_SCRIPT } from '@setemiojo/playground-templates/console-forwarder'
-
-// In your template's index.html contents:
-const html = `<!DOCTYPE html>
-<html>
-<head>
-  ${CONSOLE_FORWARDER_SCRIPT}
-</head>
-...`
-```
-
-All built-in templates already include this. If you build a custom template without it, `console.*` calls in the preview will not appear in the Console tab.
+`console.log` calls in the preview reach the Console tab only if the page includes a small forwarding script. The Vite-based built-in templates have it. For your own template, copy the script from [`console-forwarder.ts`](packages/templates/src/console-forwarder.ts) into your `index.html`.
 
 ---
 
