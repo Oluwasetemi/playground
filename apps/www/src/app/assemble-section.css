@@ -1,0 +1,380 @@
+.assemble {
+  box-sizing: border-box;
+  min-height: 100svh;
+  padding: 28px clamp(20px, 2.8vw, 44px) clamp(48px, 8vh, 96px);
+  border-top: 1px solid var(--ink);
+  background: var(--paper);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.assemble h2 {
+  margin: 0;
+  font-size: min(7.4vw, 6.5rem);
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+.assemble-body {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(24px, 4vw, 64px);
+  margin-top: clamp(28px, 5vh, 56px);
+}
+
+.assemble-code {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 28px;
+}
+
+.assemble p {
+  max-width: 34em;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* Framework switch */
+
+.framework {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ink);
+}
+
+.framework legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.framework label {
+  position: relative;
+  padding: 8px 20px;
+  cursor: pointer;
+}
+
+.framework input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.framework label:has(:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.framework label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* The snippet. Lines you can add are buttons. */
+
+.snippet {
+  width: 100%;
+  font: 15px/1 'JetBrains Mono', monospace;
+}
+
+.snippet code {
+  display: block;
+  padding: 9px 0 9px 28px;
+  font: inherit;
+  white-space: pre;
+}
+
+.snippet button {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--quiet);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.snippet button::before {
+  content: '+' / '';
+  position: absolute;
+  top: 13px;
+  left: 6px;
+  color: var(--ink);
+}
+
+.snippet button[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+.snippet button[aria-pressed='true']::before {
+  content: '\2212' / '';
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .snippet button:hover {
+    background: var(--desk);
+    color: var(--ink);
+  }
+}
+
+.assemble button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Install command */
+
+.install {
+  display: flex;
+  width: 100%;
+  border: 1px solid var(--ink);
+}
+
+.install code {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  font: 14px/1.6 'JetBrains Mono', monospace;
+}
+
+.install button {
+  flex: none;
+  width: 84px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+/* The frame */
+
+.assemble figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.assemble figcaption {
+  margin-top: 12px;
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+.frame {
+  position: relative;
+  display: flex;
+  height: clamp(380px, 64svh, 680px);
+  border: 1px solid var(--ink);
+  background: var(--desk);
+}
+
+.assemble .frame-empty {
+  margin: auto;
+  padding: 24px;
+  color: var(--quiet);
+  text-align: center;
+}
+
+.piece {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.piece-files {
+  flex: 0 0 150px;
+}
+
+.piece + .piece {
+  border-left: 1px solid var(--line);
+}
+
+/* Pieces slide to their new places. Everything else stays put. */
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(piece-files),
+::view-transition-group(piece-editor),
+::view-transition-group(piece-panel) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+::view-transition-old(piece-files),
+::view-transition-old(piece-editor),
+::view-transition-old(piece-panel),
+::view-transition-new(piece-files),
+::view-transition-new(piece-editor),
+::view-transition-new(piece-panel) {
+  height: 100%;
+  overflow: clip;
+  object-fit: none;
+  object-position: 0 0;
+}
+
+::view-transition-new(piece-files):only-child,
+::view-transition-new(piece-editor):only-child,
+::view-transition-new(piece-panel):only-child {
+  animation: piece-in 260ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+::view-transition-old(piece-files):only-child,
+::view-transition-old(piece-editor):only-child,
+::view-transition-old(piece-panel):only-child {
+  animation: piece-out 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+@keyframes piece-in {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+@keyframes piece-out {
+  to { opacity: 0; transform: translateY(16px); }
+}
+
+/* Black and white skin for the output panel */
+
+.assemble .playground-panel {
+  --preview-bg: var(--paper);
+  --preview-text: var(--ink);
+  --preview-border: var(--line);
+}
+
+.assemble .playground-panel-header {
+  padding: 0;
+  background: var(--paper);
+}
+
+/* No server and no processes in this sample, so no address or terminal. */
+.assemble .panel-url-form,
+.assemble .playground-panel-actions,
+.assemble .playground-panel-tab:nth-child(3) {
+  display: none;
+}
+
+.assemble .playground-panel-tab,
+.assemble .console-filter-btn,
+.assemble .playground-console-empty {
+  color: var(--quiet);
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.assemble .playground-panel-tab {
+  font-size: 14px;
+}
+
+.assemble .playground-panel-tab.active {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+.assemble .console-badge {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: inherit;
+}
+
+.assemble .playground-panel-console,
+.assemble .console-toolbar {
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.assemble .console-filter-btn.active {
+  border-color: var(--ink);
+  background: none;
+  color: var(--ink);
+}
+
+.assemble .console-row {
+  border-color: var(--line);
+  background: none;
+  color: var(--ink);
+}
+
+.assemble .console-row-time {
+  color: var(--quiet);
+}
+
+@media (max-width: 900px) {
+  .assemble h2 {
+    font-size: min(13vw, 13vh);
+  }
+
+  /* Keep the frame right above the lines that change it. */
+  .assemble-body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .assemble-code {
+    display: contents;
+  }
+
+  .assemble figure {
+    order: 1;
+  }
+
+  .framework,
+  .snippet,
+  .install {
+    order: 2;
+  }
+
+  .framework {
+    align-self: start;
+  }
+
+  .install {
+    width: auto;
+  }
+
+  .snippet {
+    font-size: 14px;
+  }
+
+  .frame {
+    flex-direction: column;
+    height: 440px;
+  }
+
+  .piece-files {
+    flex-basis: 96px;
+  }
+
+  .piece-panel {
+    flex-grow: 1.4;
+  }
+
+  .assemble .file-tree-header {
+    display: none;
+  }
+
+  .piece + .piece {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}

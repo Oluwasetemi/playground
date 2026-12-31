@@ -6,8 +6,8 @@
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: 24px;
-  min-height: 100dvh;
-  padding: clamp(20px, 2.8vw, 44px);
+  min-height: 100cqh;
+  padding: clamp(20px, 2.8cqw, 44px);
   background: var(--paper);
   color: var(--ink);
   font: 400 18px/1.45 Archivo, sans-serif;
@@ -25,7 +25,7 @@
   align-self: end;
   max-width: 11em;
   margin: 0;
-  font-size: min(11.2vw, 20.5vh);
+  font-size: min(11.2cqw, 20.5cqh);
   font-stretch: 75%;
   font-weight: 700;
   line-height: 0.88;
@@ -83,7 +83,7 @@
   }
 
   .hero h1 {
-    font-size: min(17.5vw, 13vh);
+    font-size: min(17.5cqw, 13cqh);
   }
 
   .hero footer {

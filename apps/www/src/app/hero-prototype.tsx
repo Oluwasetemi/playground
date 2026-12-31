@@ -75,7 +75,7 @@ export function WorkspaceShell({ status, actions, files, editor, terminal, onClo
 
 const loadWorkspace = () => import('./live-workspace')
 
-export function HeroPrototype({ source }: { source: HeroSource }) {
+export function HeroPrototype({ source, children }: { source: HeroSource, children: ReactNode }) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [frameSlot, setFrameSlot] = useState<HTMLDivElement | null>(null)
@@ -104,6 +104,8 @@ export function HeroPrototype({ source }: { source: HeroSource }) {
   }, [])
 
   const openWorkspace = useCallback(() => {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top: 0, behavior: reduce ? 'instant' : 'smooth' })
     setOpen(true)
     loadWorkspace().then(module => setWorkspace(() => module.LiveWorkspace))
   }, [])
@@ -120,11 +122,11 @@ export function HeroPrototype({ source }: { source: HeroSource }) {
         sheet.style.transform = 'translate(0px, 0px) scale(1)'
         return
       }
-      const { innerWidth: w, innerHeight: h } = window
+      const { width: w, height: h, left, top } = sheet.parentElement!.getBoundingClientRect()
       const inset = w < 760 ? 12 : 24
       const scale = Math.min((slot.width - inset * 2) / w, (slot.height - inset * 2) / h)
-      const x = slot.left + (slot.width - w * scale) / 2
-      const y = slot.top + (slot.height - h * scale) / 2
+      const x = slot.left - left + (slot.width - w * scale) / 2
+      const y = slot.top - top + (slot.height - h * scale) / 2
       sheet.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
     }
     place()
@@ -148,43 +150,46 @@ export function HeroPrototype({ source }: { source: HeroSource }) {
   }, [open, live])
 
   return (
-    <div className="stage" data-open={open}>
-      <div ref={workspaceRef} inert={!open}>
-        {Workspace && frameSlot
-          ? (
-              <Workspace
-                source={source}
-                scheme={scheme}
-                frameSlot={frameSlot}
-                live={live}
-                onHeadline={setHeadline}
-                onLive={markLive}
-                onEdit={openWorkspace}
-                onToggleTheme={toggleTheme}
-                onClose={closeWorkspace}
-              />
-            )
-          : (
-              <WorkspaceShell
-                status="Starting the runtime"
-                editor={<SourceListing code={source.jsx} />}
-                onClose={closeWorkspace}
-              />
-            )}
-      </div>
+    <>
+      <div className="stage" data-open={open}>
+        <div ref={workspaceRef} inert={!open}>
+          {Workspace && frameSlot
+            ? (
+                <Workspace
+                  source={source}
+                  scheme={scheme}
+                  frameSlot={frameSlot}
+                  live={live}
+                  onHeadline={setHeadline}
+                  onLive={markLive}
+                  onEdit={openWorkspace}
+                  onToggleTheme={toggleTheme}
+                  onClose={closeWorkspace}
+                />
+              )
+            : (
+                <WorkspaceShell
+                  status="Starting the runtime"
+                  editor={<SourceListing code={source.jsx} />}
+                  onClose={closeWorkspace}
+                />
+              )}
+        </div>
 
-      <div ref={sheetRef} className="sheet">
-        <div ref={setFrameSlot} className="sheet-frame" inert={!live} />
-        <div
-          className="sheet-cover"
-          data-hidden={live}
-          inert={open || live}
-          onPointerOver={e => (e.target as Element).closest('.edit') && warmUp()}
-          onFocus={e => (e.target as Element).closest('.edit') && warmUp()}
-        >
-          <Hero headline={headline} onEdit={openWorkspace} onToggleTheme={toggleTheme} />
+        <div ref={sheetRef} className="sheet">
+          <div ref={setFrameSlot} className="sheet-frame" inert={!live} />
+          <div
+            className="sheet-cover"
+            data-hidden={live}
+            inert={open || live}
+            onPointerOver={e => (e.target as Element).closest('.edit') && warmUp()}
+            onFocus={e => (e.target as Element).closest('.edit') && warmUp()}
+          >
+            <Hero headline={headline} onEdit={openWorkspace} onToggleTheme={toggleTheme} />
+          </div>
         </div>
       </div>
-    </div>
+      <div inert={open}>{children}</div>
+    </>
   )
 }
