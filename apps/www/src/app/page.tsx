@@ -7,6 +7,7 @@ import { HeroPrototype } from './hero-prototype'
 import { OwnershipSection } from './ownership-section'
 import { StartSection } from './start-section'
 import { TemplatesSection } from './templates-section'
+import { TourSection } from './tour-section'
 
 const read = (name: string) => readFileSync(path.join(process.cwd(), 'src/hero', name), 'utf8')
 
@@ -30,6 +31,7 @@ export default function Page() {
       <OwnershipSection />
       <TemplatesSection />
       <CustomSection />
+      <TourSection />
       <StartSection guides={{ react: readGuide('react'), vue: readGuide('vue'), core: readGuide('core') }} />
     </HeroPrototype>
   )
