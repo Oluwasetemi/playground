@@ -340,7 +340,7 @@
 
   .framework,
   .snippet,
-  .install {
+  .assemble .install {
     order: 2;
   }
 
