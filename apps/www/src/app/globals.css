@@ -1,0 +1,284 @@
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#000, #fff);
+  --paper: light-dark(#fff, #000);
+  --line: light-dark(#d9d9d9, #333);
+  --quiet: light-dark(#666, #a3a3a3);
+  --desk: light-dark(#ececec, #1c1c1c);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.4 Archivo, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* The page */
+
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: 0 0 0 2px var(--line);
+  transform-origin: 0 0;
+  transition: transform 800ms var(--ease-in-out);
+}
+
+.sheet[data-resizing] {
+  transition: none;
+}
+
+.sheet-frame,
+.sheet-cover {
+  position: absolute;
+  inset: 0;
+}
+
+.sheet-frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.sheet-cover {
+  overflow: hidden;
+}
+
+/* Same pixels underneath, so a hard cut is invisible. */
+.sheet-cover[data-hidden='true'] {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    transition: none;
+  }
+
+  .stage[data-open='true'] .sheet {
+    animation: appear 200ms ease;
+  }
+
+  .stage[data-open='false'] .sheet {
+    animation: appear-again 200ms ease;
+  }
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+@keyframes appear-again {
+  from { opacity: 0; }
+}
+
+/* The workspace underneath */
+
+/* Isolated, so pane layers can't rise above the sheet. */
+.workspace {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  display: grid;
+  grid-template: 52px 54dvh minmax(0, 1fr) / 190px minmax(0, 1fr) 54vw;
+  grid-template-areas:
+    'bar bar bar'
+    'files editor slot'
+    'files editor terminal';
+}
+
+.bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.bar button {
+  padding: 7px 12px;
+  border: 1px solid var(--ink);
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bar button[data-close] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.bar button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.pane {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.files {
+  grid-area: files;
+  border-right: 1px solid var(--line);
+}
+
+.editor {
+  grid-area: editor;
+}
+
+.slot {
+  grid-area: slot;
+  background: var(--desk);
+}
+
+.terminal {
+  grid-area: terminal;
+  padding: 12px 0 0 16px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.source-listing {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 0 4px 36px;
+  overflow: auto;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.7 'JetBrains Mono', monospace;
+  white-space: pre-wrap;
+}
+
+.source-listing li {
+  padding-left: 6px;
+}
+
+.source-listing li::marker {
+  content: counter(list-item) '  ';
+  color: var(--quiet);
+}
+
+/* Black and white skin for the package components */
+
+.stage .playground-file-tree,
+.stage .file-tree-header,
+.stage .playground-editor {
+  --editor-bg: var(--paper);
+  --playground-border: transparent;
+  --playground-raised: var(--desk);
+  --playground-text: var(--ink);
+  --playground-text-muted: var(--quiet);
+  --playground-text-dim: var(--quiet);
+
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.stage .file-tree-header {
+  border: 0;
+  color: var(--quiet);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.stage .file-node,
+.stage .directory-node summary {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.stage .file-icon,
+.stage .folder-icon,
+.stage .file-tree-spinner,
+.stage .file-tree-skeleton,
+.stage .editor-switching-overlay {
+  display: none;
+}
+
+.stage .playground-terminal-container,
+.stage .playground-terminal-container .xterm {
+  padding: 0 !important;
+  border: 0;
+  background: var(--paper);
+}
+
+.stage .cm-editor .cm-scroller {
+  font: 14px/1.7 'JetBrains Mono', monospace;
+}
+
+.stage .cm-editor .cm-content,
+.stage .cm-editor .cm-line span {
+  color: var(--ink) !important;
+  text-decoration: none;
+}
+
+.stage .cm-editor .cm-activeLine,
+.stage .cm-editor .cm-activeLineGutter {
+  background: var(--desk) !important;
+}
+
+.stage .cm-editor .cm-cursor {
+  border-left: 2px solid var(--ink) !important;
+}
+
+.stage .cm-editor .cm-selectionBackground {
+  background: light-dark(#bbb, #555) !important;
+}
+
+@media (max-width: 760px) {
+  .workspace {
+    grid-template: auto 42dvh minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template-areas: 'bar' 'slot' 'editor';
+  }
+
+  .bar {
+    min-height: 52px;
+  }
+
+  .files,
+  .terminal {
+    display: none;
+  }
+}

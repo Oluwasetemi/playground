@@ -1,0 +1,93 @@
+.hero {
+  --ink: light-dark(#000, #fff);
+  --paper: light-dark(#fff, #000);
+
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 24px;
+  min-height: 100dvh;
+  padding: clamp(20px, 2.8vw, 44px);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 18px/1.45 Archivo, sans-serif;
+}
+
+.hero header,
+.hero nav,
+.hero footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.hero h1 {
+  align-self: end;
+  max-width: 11em;
+  margin: 0;
+  font-size: min(11.2vw, 20.5vh);
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 0.88;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.hero footer {
+  align-items: end;
+}
+
+.hero p {
+  max-width: 34em;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.hero a,
+.hero nav button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.hero .edit {
+  flex: none;
+  padding: 18px 28px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.hero .edit:active {
+  transform: scale(0.97);
+}
+
+.hero :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+@media (max-width: 760px) {
+  .hero {
+    font-size: 17px;
+  }
+
+  .hero h1 {
+    font-size: min(17.5vw, 13vh);
+  }
+
+  .hero footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
