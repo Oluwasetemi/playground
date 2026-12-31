@@ -1,9 +1,23 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import process from 'node:process'
-import { FONT_URL } from '../hero/hero-template'
+import { Archivo, JetBrains_Mono } from 'next/font/google'
 import '@setemiojo/playground-react/styles'
 import './globals.css'
+
+const archivo = Archivo({
+  subsets: ['latin'],
+  axes: ['wdth'],
+  variable: '--font-archivo',
+  display: 'swap',
+})
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+})
 
 const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
   ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
@@ -19,13 +33,10 @@ const APPLY_STORED_SCHEME = `try{document.querySelector('meta[name="color-scheme
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${archivo.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light dark" suppressHydrationWarning />
         <script dangerouslySetInnerHTML={{ __html: APPLY_STORED_SCHEME }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href={FONT_URL} crossOrigin="anonymous" />
       </head>
       <body>{children}</body>
     </html>

@@ -4,16 +4,16 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'happy-dom',
-    include: ['packages/**/*.{test,spec}.{ts,tsx}'],
-    exclude: ['**/node_modules/**', '**/dist/**'],
+    include: ['packages/**/*.{test,spec}.{ts,tsx}', 'apps/www/**/*.{test,spec}.{ts,tsx}'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.next/**'],
     projects: [
       {
         test: {
           name: 'unit',
           globals: true,
           environment: 'happy-dom',
-          include: ['packages/**/*.{test,spec}.{ts,tsx}'],
-          exclude: ['packages/vue/**', '**/node_modules/**', '**/dist/**'],
+          include: ['packages/**/*.{test,spec}.{ts,tsx}', 'apps/www/**/*.{test,spec}.{ts,tsx}'],
+          exclude: ['packages/vue/**', '**/node_modules/**', '**/dist/**', '**/.next/**'],
           setupFiles: ['./vitest.setup.ts'],
         },
       },

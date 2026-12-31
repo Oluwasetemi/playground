@@ -1299,3 +1299,150 @@
     font-size: 9px;
   }
 }
+
+/* ========================================
+   STANDALONE PREVIEW COMPONENT
+   ======================================== */
+
+.playground-preview {
+  height: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--preview-bg);
+  color: var(--preview-text);
+}
+
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  height: 40px;
+  background: #f7f8fa;
+  border-bottom: 1px solid var(--preview-border);
+  flex-shrink: 0;
+}
+
+.preview-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--preview-text);
+  white-space: nowrap;
+}
+
+.preview-url-form {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-url-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  background: white;
+  border: 1px solid var(--preview-border);
+  border-radius: 5px;
+  transition: border-color 0.15s;
+}
+
+.preview-url-bar:focus-within {
+  border-color: var(--mint, #00d68f);
+}
+
+.preview-url-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 11px;
+  color: var(--preview-text);
+  font-family: 'SFMono-Regular', 'Menlo', 'Monaco', monospace;
+}
+
+.preview-url-input:disabled {
+  color: #9098a9;
+  cursor: default;
+}
+
+.preview-url-input::placeholder {
+  color: #b0b8c8;
+  font-style: italic;
+}
+
+.preview-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d0d5df;
+  flex-shrink: 0;
+  transition: background 0.25s;
+}
+
+.preview-dot[data-ready="true"] {
+  background: var(--mint, #00d68f);
+}
+
+.preview-spinner {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid #d0d5df;
+  border-top-color: var(--mint, #00d68f);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.preview-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #9098a9;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.preview-icon-btn:hover:not(:disabled) {
+  background: #edf0f4;
+  color: #1a1f2e;
+}
+
+.preview-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.preview-frame-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--preview-bg);
+}
+
+.preview-frame-area .loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: #9098a9;
+}
+
+.preview-frame-area iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

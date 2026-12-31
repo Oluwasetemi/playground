@@ -15,6 +15,10 @@ procs:
       NUXT_TELEMETRY_DISABLED: '1'
     stop: SIGINT
 
+  www:
+    cmd: [pnpm, --filter, www, exec, next, dev, --port, '3010']
+    stop: SIGINT
+
   packages-watch:
     cmd: [pnpm, exec, turbo, run, dev, '--filter=./packages/*']
     autostart: false

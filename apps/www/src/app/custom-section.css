@@ -83,7 +83,7 @@
 .custom-pane > pre {
   margin: 0;
   padding: 4px 0 4px 42px;
-  font: 14px/1.7 'JetBrains Mono', monospace;
+  font: 14px/1.7 var(--font-mono);
   white-space: pre-wrap;
 }
 
@@ -131,11 +131,6 @@
   --vscode-editor-selectionBackground: light-dark(#bbb, #555) !important;
   --vscode-editor-inactiveSelectionBackground: light-dark(#ddd, #333) !important;
   --vscode-focusBorder: transparent !important;
-}
-
-.custom .monaco-editor .view-line [class*='mtk'],
-.custom .monaco-editor .view-line [class*='bracket-highlighting'] {
-  color: var(--ink) !important;
 }
 
 .custom .monaco-editor .cursor {

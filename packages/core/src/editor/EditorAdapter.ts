@@ -86,6 +86,8 @@ export interface EditorOptions {
   wordWrap?: 'on' | 'off' | 'wordWrapColumn' | 'bounded'
   /** Minimap visibility (Monaco only) */
   minimap?: boolean
+  /** Use a monochrome bold/italic/muted syntax theme (Monaco only) */
+  monochrome?: boolean
 }
 
 export type EditorType = 'codemirror' | 'monaco'

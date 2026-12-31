@@ -39,6 +39,7 @@ export class MonacoEditor implements EditorAdapter {
   private openTabs: Set<string> = new Set()
   private models: Map<string, ITextModel> = new Map()
   private theme: 'light' | 'dark' = 'dark'
+  private monochrome: boolean = false
   private showLineNumbers: boolean = true
   private updateTimeout: ReturnType<typeof setTimeout> | null = null
   private pendingEdit: { path: string, content: string } | null = null
@@ -53,6 +54,7 @@ export class MonacoEditor implements EditorAdapter {
 
   async initialize(container: HTMLElement, options: EditorOptions = {}): Promise<void> {
     this.theme = options.theme || 'dark'
+    this.monochrome = options.monochrome === true
     this.showLineNumbers = options.lineNumbers !== false
 
     // Configure Monaco environment BEFORE importing
@@ -62,6 +64,10 @@ export class MonacoEditor implements EditorAdapter {
     const monaco = await this.loadMonaco()
     this.monaco = monaco
 
+    if (this.monochrome) {
+      this.defineMonochromeThemes(monaco)
+    }
+
     // Configure TypeScript/JavaScript defaults
     this.configureLanguageDefaults(monaco)
 
@@ -69,7 +75,7 @@ export class MonacoEditor implements EditorAdapter {
     this.editor = monaco.editor.create(container, {
       value: '',
       language: 'typescript',
-      theme: this.theme === 'dark' ? 'vs-dark' : 'vs',
+      theme: this.resolveThemeName(),
       automaticLayout: true,
       minimap: {
         enabled: options.minimap !== false,
@@ -352,7 +358,61 @@ export class MonacoEditor implements EditorAdapter {
 
   setTheme(theme: 'light' | 'dark'): void {
     this.theme = theme
-    this.monaco?.editor.setTheme(theme === 'dark' ? 'vs-dark' : 'vs')
+    this.monaco?.editor.setTheme(this.resolveThemeName())
+  }
+
+  private resolveThemeName(): string {
+    if (this.monochrome) {
+      return this.theme === 'dark' ? 'playground-mono-dark' : 'playground-mono-light'
+    }
+    return this.theme === 'dark' ? 'vs-dark' : 'vs'
+  }
+
+  private defineMonochromeThemes(monaco: Monaco): void {
+    const createRules = (ink: string, quiet: string) => [
+      { token: '', foreground: ink },
+      { token: 'keyword', foreground: ink, fontStyle: 'bold' },
+      { token: 'storage', foreground: ink, fontStyle: 'bold' },
+      { token: 'type', foreground: ink, fontStyle: 'bold' },
+      { token: 'tag', foreground: ink, fontStyle: 'bold' },
+      { token: 'comment', foreground: quiet, fontStyle: 'italic' },
+      { token: 'delimiter', foreground: quiet },
+      { token: 'punctuation', foreground: quiet },
+    ]
+
+    monaco.editor.defineTheme('playground-mono-light', {
+      base: 'vs',
+      inherit: false,
+      rules: createRules('000000', '666666'),
+      colors: {
+        'editor.background': '#ffffff',
+        'editor.foreground': '#000000',
+        'editorLineNumber.foreground': '#666666',
+        'editorLineNumber.activeForeground': '#000000',
+        'editorCursor.foreground': '#000000',
+        'editor.lineHighlightBackground': '#ececec',
+        'editor.selectionBackground': '#bbbbbb',
+        'editor.inactiveSelectionBackground': '#dddddd',
+        'editorIndentGuide.background': '#d9d9d9',
+      },
+    })
+
+    monaco.editor.defineTheme('playground-mono-dark', {
+      base: 'vs-dark',
+      inherit: false,
+      rules: createRules('ffffff', 'a3a3a3'),
+      colors: {
+        'editor.background': '#000000',
+        'editor.foreground': '#ffffff',
+        'editorLineNumber.foreground': '#a3a3a3',
+        'editorLineNumber.activeForeground': '#ffffff',
+        'editorCursor.foreground': '#ffffff',
+        'editor.lineHighlightBackground': '#1c1c1c',
+        'editor.selectionBackground': '#555555',
+        'editor.inactiveSelectionBackground': '#333333',
+        'editorIndentGuide.background': '#333333',
+      },
+    })
   }
 
   focus(): void {

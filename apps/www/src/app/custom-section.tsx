@@ -72,11 +72,37 @@ export function CustomSection({
   const sectionRef = useRef<HTMLElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<EditorAdapter | null>(null)
+  const schemeRef = useRef<'light' | 'dark'>('light')
   const kitPromiseRef = useRef<Promise<Kit> | null>(null)
   const [kit, setKit] = useState<Kit | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [type, setType] = useState<EditorType>('codemirror')
+  const [scheme, setScheme] = useState<'light' | 'dark'>('light')
   const [problem, setProblem] = useState('')
+
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => {
+      const content = meta?.content
+      setScheme(content === 'dark' || (content !== 'light' && media.matches) ? 'dark' : 'light')
+    }
+    sync()
+    media.addEventListener('change', sync)
+    const observer = meta ? new MutationObserver(sync) : null
+    if (meta && observer) {
+      observer.observe(meta, { attributes: true, attributeFilter: ['content'] })
+    }
+    return () => {
+      media.removeEventListener('change', sync)
+      observer?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    schemeRef.current = scheme
+    editorRef.current?.setTheme?.(scheme)
+  }, [scheme])
 
   const ensureKit = useCallback(() => {
     if (kit || kitPromiseRef.current)
@@ -117,7 +143,7 @@ export function CustomSection({
         return
       const pane = paneRef.current!
       pane.append(container)
-      await editor.initialize(container, { theme: 'light', wordWrap: 'on', fontSize: 14, minimap: false })
+      await editor.initialize(container, { theme: schemeRef.current, monochrome: true, wordWrap: 'on', fontSize: 14, minimap: false })
       if (active)
         await editor.openFile(PATH, editorRef.current?.getContent() ?? starter)
       if (!active) {

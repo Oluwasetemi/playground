@@ -82,7 +82,7 @@
 
 .snippet {
   width: 100%;
-  font: 15px/1 'JetBrains Mono', monospace;
+  font: 15px/1 var(--font-mono);
 }
 
 .snippet code {
@@ -145,7 +145,7 @@
   flex: 1;
   min-width: 0;
   padding: 12px 14px;
-  font: 14px/1.6 'JetBrains Mono', monospace;
+  font: 14px/1.6 var(--font-mono);
 }
 
 .install button {

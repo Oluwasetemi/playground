@@ -100,7 +100,7 @@
 }
 
 .template-detail code {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
 }
 
@@ -109,7 +109,7 @@
   flex-wrap: wrap;
   gap: 2px 4px;
   margin-left: -8px !important;
-  font: 14px/1.4 'JetBrains Mono', monospace;
+  font: 14px/1.4 var(--font-mono);
 }
 
 .template-files label {
@@ -128,7 +128,7 @@
   padding: 16px;
   overflow: auto;
   border: 1px solid var(--ink);
-  font: 14px/1.7 'JetBrains Mono', monospace;
+  font: 14px/1.7 var(--font-mono);
 }
 
 .template-detail pre code {

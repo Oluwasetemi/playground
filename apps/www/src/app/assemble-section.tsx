@@ -68,7 +68,7 @@ for (const type of ['log', 'info', 'warn', 'error']) {
 addEventListener('error', event => console.error(event.message))
 </script>`
 
-function buildPage(files: Record<string, string>) {
+export function buildPage(files: Record<string, string>) {
   const script = files['/script.js'].replace(/<\/script/gi, '<\\/script')
   const style = files['/style.css'].replace(/<\/style/gi, '<\\/style')
   return `<!doctype html>${FORWARD_CONSOLE}${files['/index.html']

@@ -92,7 +92,7 @@
 
 .start pre {
   margin: 0;
-  font: 14px/1.7 'JetBrains Mono', monospace;
+  font: 14px/1.7 var(--font-mono);
   white-space: pre-wrap;
 }
 

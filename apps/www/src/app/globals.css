@@ -6,6 +6,8 @@
   --line: light-dark(#d9d9d9, #333);
   --quiet: light-dark(#666, #a3a3a3);
   --desk: light-dark(#ececec, #1c1c1c);
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), monospace;
   /* How much of the next section shows below the hero. */
   --peek: 88px;
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -19,19 +21,11 @@
   color-scheme: light;
 }
 
-@font-face {
-  font-family: 'Archivo Fallback';
-  src: local('Arial'), local('Helvetica Neue');
-  ascent-override: 92%;
-  descent-override: 22%;
-  line-gap-override: 0%;
-}
-
 body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 15px/1.4 Archivo, 'Archivo Fallback', sans-serif;
+  font: 400 15px/1.4 var(--font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -239,7 +233,7 @@ html:has(.stage[data-open='true']) {
   overflow: auto;
   background: var(--paper);
   color: var(--ink);
-  font: 14px/1.7 'JetBrains Mono', monospace;
+  font: 14px/1.7 var(--font-mono);
   white-space: pre-wrap;
 }
 
@@ -301,7 +295,7 @@ html:has(.stage[data-open='true']) {
 }
 
 :is(.stage, .assemble, .custom) .cm-editor .cm-scroller {
-  font: 14px/1.7 'JetBrains Mono', monospace;
+  font: 14px/1.7 var(--font-mono);
 }
 
 :is(.stage, .assemble, .custom) .cm-editor .cm-content,
