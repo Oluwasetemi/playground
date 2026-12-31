@@ -4,6 +4,7 @@ import process from 'node:process'
 import { AssembleSection } from './assemble-section'
 import { HeroPrototype } from './hero-prototype'
 import { OwnershipSection } from './ownership-section'
+import { TemplatesSection } from './templates-section'
 
 const read = (name: string) => readFileSync(path.join(process.cwd(), 'src/hero', name), 'utf8')
 
@@ -15,6 +16,7 @@ export default function Page() {
     <HeroPrototype source={{ jsx, css: read('app.css') }}>
       <AssembleSection />
       <OwnershipSection />
+      <TemplatesSection />
     </HeroPrototype>
   )
 }

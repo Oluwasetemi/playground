@@ -158,7 +158,7 @@ export function AssembleSection() {
             <code>{'</Playground>'}</code>
           </div>
 
-          <InstallCommand framework={framework} />
+          <CopyCommand command={`npm install @setemiojo/playground-${framework} @setemiojo/playground-templates`} />
         </div>
 
         <figure>
@@ -173,9 +173,8 @@ export function AssembleSection() {
   )
 }
 
-function InstallCommand({ framework }: { framework: Framework }) {
+export function CopyCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
-  const command = `npm install @setemiojo/playground-${framework} @setemiojo/playground-templates`
 
   useEffect(() => {
     if (!copied)
