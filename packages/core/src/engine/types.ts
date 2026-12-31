@@ -74,6 +74,5 @@ export interface PlaygroundEvents {
   'console:message': (message: ConsoleMessage) => void
   'process:output': (output: ProcessOutput) => void
   'error': (error: Error) => void
-  'install:progress': (data: { current: number, total: number }) => void
   [key: string]: (...args: any[]) => void
 }

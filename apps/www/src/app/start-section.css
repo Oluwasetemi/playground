@@ -1,0 +1,158 @@
+/* The page's colours, swapped. */
+.start {
+  --ink: light-dark(#fff, #000);
+  --paper: light-dark(#000, #fff);
+  --quiet: light-dark(#a3a3a3, #666);
+
+  padding: clamp(48px, 8vh, 96px) clamp(20px, 2.8vw, 44px) clamp(64px, 12vh, 128px);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.start h2 {
+  max-width: 11em;
+  margin: 0;
+  font-size: min(11vw, 11rem);
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+/* Underlined words are the ones you can press. */
+.start label {
+  position: relative;
+  color: var(--quiet);
+  text-decoration: underline;
+  text-decoration-thickness: 0.045em;
+  text-underline-offset: 0.1em;
+  cursor: pointer;
+}
+
+.start label:has(:checked) {
+  color: var(--ink);
+}
+
+.start input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .start label:hover {
+    color: var(--ink);
+  }
+}
+
+.start :is(label:has(:focus-visible), a:focus-visible, button:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.start-guides {
+  display: grid;
+  margin-top: clamp(40px, 8vh, 88px);
+}
+
+.start-guide {
+  display: grid;
+  grid-area: 1 / 1;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(24px, 4vw, 64px);
+  align-items: start;
+}
+
+.start-guide[data-selected='false'] {
+  visibility: hidden;
+}
+
+.start-steps {
+  display: grid;
+  gap: 24px;
+}
+
+.start p {
+  max-width: 30em;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.start a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.start pre {
+  margin: 0;
+  font: 14px/1.7 var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.start pre code {
+  font: inherit;
+}
+
+.start-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.start .install {
+  box-sizing: border-box;
+}
+
+.start .install code {
+  overflow-wrap: anywhere;
+}
+
+.start-example .install code {
+  padding: 16px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.start-example .install button {
+  align-self: start;
+  height: 48px;
+}
+
+@media (forced-colors: active) {
+  .start label:has(:checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+@media (max-width: 900px) {
+  .start h2 {
+    font-size: 17vw;
+  }
+
+  .start-guide {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  /* The copy button sits above the code, so the code gets the full width. */
+  .start-example .install {
+    flex-direction: column-reverse;
+  }
+
+  .start-example .install button {
+    align-self: end;
+  }
+
+  .start-example .install code {
+    font-size: 13px;
+  }
+}

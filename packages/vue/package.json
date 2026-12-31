@@ -1,7 +1,7 @@
 {
   "name": "@setemiojo/playground-vue",
   "type": "module",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Vue 3 components for code playground",
   "author": "Oluwasetemi Ojo",
   "license": "MIT",
