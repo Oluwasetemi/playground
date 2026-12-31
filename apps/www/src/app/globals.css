@@ -6,8 +6,8 @@
   --line: light-dark(#d9d9d9, #333);
   --quiet: light-dark(#666, #a3a3a3);
   --desk: light-dark(#ececec, #1c1c1c);
-  --font-sans: var(--font-archivo), system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), monospace;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', monospace;
   /* How much of the next section shows below the hero. */
   --peek: 88px;
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);

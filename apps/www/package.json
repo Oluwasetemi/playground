@@ -10,6 +10,8 @@
     "clean": "rm -rf .next"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
     "@setemiojo/playground-core": "workspace:*",
     "@setemiojo/playground-react": "workspace:*",
     "@setemiojo/playground-templates": "workspace:*",

@@ -138,7 +138,7 @@ function Panes({ source, sourceLinesHtml, scheme, frameSlot, live, onHeadline, o
             {!editorShown && <SourceListing code={source.jsx} linesHtml={sourceLinesHtml} />}
           </>
         )}
-        terminal={<Terminal messages={terminalMessages} theme={theme} fontFamily="JetBrains Mono, monospace" fontSize={12} />}
+        terminal={<Terminal messages={terminalMessages} theme={theme} fontFamily="'JetBrains Mono Variable', 'JetBrains Mono', monospace" fontSize={12} />}
         onClose={onClose}
       />
     </>

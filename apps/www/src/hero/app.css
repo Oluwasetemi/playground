@@ -10,7 +10,7 @@
   padding: clamp(20px, 2.8cqw, 44px);
   background: var(--paper);
   color: var(--ink);
-  font: 400 18px/1.45 var(--font-archivo, Archivo), sans-serif;
+  font: 400 18px/1.45 'Archivo Variable', Archivo, sans-serif;
 }
 
 .hero header,
