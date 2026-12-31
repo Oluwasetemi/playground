@@ -1,5 +1,11 @@
 # @setemiojo/playground-templates
 
+## 0.4.3
+
+### Patch Changes
+
+- Add a README and the MIT licence text to the published package
+
 ## 0.4.2
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @setemiojo/playground-core
 
+## 0.6.1
+
+### Patch Changes
+
+- Fix the preview collapsing to zero height inside `ResizablePanel`: the editor and output panel now fill their container
+- Add a README and the MIT licence text to the published package
+- Updated dependencies
+  - @setemiojo/playground-templates@0.4.3
+
 ## 0.6.0
 
 ### Minor Changes
