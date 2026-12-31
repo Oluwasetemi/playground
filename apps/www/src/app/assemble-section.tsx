@@ -2,7 +2,8 @@
 
 import type { FileNode, PlaygroundEngine } from '@setemiojo/playground-core'
 import type { ConsoleMessage, PlaygroundStableValue, PlaygroundVolatileValue } from '@setemiojo/playground-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import './assemble-section.css'
 
@@ -19,6 +20,8 @@ const FRAMEWORKS: { id: Framework, name: string, open: string[] }[] = [
   { id: 'react', name: 'React', open: ['<Playground template={page}>', '  <div className="frame">'] },
   { id: 'vue', name: 'Vue', open: ['<Playground :template="page">', '  <div class="frame">'] },
 ]
+
+const ALLOWED_CONSOLE_TYPES = new Set<ConsoleMessage['type']>(['log', 'info', 'warn', 'error'])
 
 // A page with no packages to install, so these parts work without the runtime.
 // Only one runtime can exist per page, and the hero has it.
@@ -66,9 +69,10 @@ addEventListener('error', event => console.error(event.message))
 </script>`
 
 function buildPage(files: Record<string, string>) {
-  const script = files['/script.js'].replace(/<\/script/g, '<\\/script')
+  const script = files['/script.js'].replace(/<\/script/gi, '<\\/script')
+  const style = files['/style.css'].replace(/<\/style/gi, '<\\/style')
   return `<!doctype html>${FORWARD_CONSOLE}${files['/index.html']
-    .replace('<link rel="stylesheet" href="style.css">', () => `<style>${files['/style.css']}</style>`)
+    .replace('<link rel="stylesheet" href="style.css">', () => `<style>${style}</style>`)
     .replace('<script src="script.js"></script>', () => `<script>${script}</script>`)}`
 }
 
@@ -92,31 +96,86 @@ function withTransition(update: () => void) {
   document.startViewTransition(() => flushSync(update)).ready.catch(() => {})
 }
 
-export function AssembleSection() {
-  const sectionRef = useRef<HTMLElement>(null)
+class PiecesErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="frame-empty">
+          <p>The preview hit an error.</p>
+          <button type="button" onClick={() => this.setState({ hasError: false })}>Reset preview</button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+export interface AssembleSectionProps {
+  snippetOpenHtml?: Record<Framework, string[]>
+  pieceTagsHtml?: Record<PieceId, string>
+  installHtml?: Record<Framework, string>
+  closeDivHtml?: string
+  closePlaygroundHtml?: string
+}
+
+export function AssembleSection({
+  snippetOpenHtml,
+  pieceTagsHtml,
+  installHtml,
+  closeDivHtml,
+  closePlaygroundHtml,
+}: AssembleSectionProps) {
+  const frameRef = useRef<HTMLDivElement>(null)
+  const kitPromiseRef = useRef<Promise<Kit> | null>(null)
   const [framework, setFramework] = useState<Framework>('react')
   const [added, setAdded] = useState<PieceId[]>([])
   const [kit, setKit] = useState<Kit | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const { open } = FRAMEWORKS.find(option => option.id === framework)!
 
-  // Fetch the components shortly before the section scrolls into view.
+  const ensureKit = useCallback(() => {
+    if (kit || kitPromiseRef.current)
+      return
+    setLoadError(false)
+    const promise = loadKit()
+    kitPromiseRef.current = promise
+    promise.then(setKit).catch(() => {
+      kitPromiseRef.current = null
+      setLoadError(true)
+    })
+  }, [kit])
+
+  // Load only once the preview frame itself enters the viewport (not the 88px hero peek).
   useEffect(() => {
+    if (!frameRef.current || kit)
+      return
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting)
         return
       observer.disconnect()
-      loadKit().then(setKit).catch(console.error)
-    }, { rootMargin: '200px' })
-    observer.observe(sectionRef.current!)
+      ensureKit()
+    }, { rootMargin: '0px' })
+    observer.observe(frameRef.current)
     return () => observer.disconnect()
-  }, [])
+  }, [ensureKit, kit])
 
-  const toggle = (id: PieceId) => withTransition(() => {
-    setAdded(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id])
-  })
+  const toggle = (id: PieceId) => {
+    ensureKit()
+    withTransition(() => {
+      setAdded(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id])
+    })
+  }
+
+  const installCommand = `npm install @setemiojo/playground-${framework} @setemiojo/playground-templates`
 
   return (
-    <section ref={sectionRef} className="assemble" aria-labelledby="assemble-title">
+    <section className="assemble" aria-labelledby="assemble-title">
       <h2 id="assemble-title">Add a line, get a piece.</h2>
 
       <div className="assemble-body">
@@ -142,29 +201,52 @@ export function AssembleSection() {
           </fieldset>
 
           <div className="snippet">
-            {open.map(line => <code key={line}>{line}</code>)}
+            {open.map((line, i) => (
+              snippetOpenHtml?.[framework]?.[i]
+                ? <code key={line} dangerouslySetInnerHTML={{ __html: snippetOpenHtml[framework][i] }} />
+                : <code key={line}>{line}</code>
+            ))}
             {PIECES.map(piece => (
               <button
                 key={piece.id}
                 type="button"
                 aria-pressed={added.includes(piece.id)}
-                aria-label={`Show the ${piece.name}`}
+                onPointerOver={ensureKit}
+                onFocus={ensureKit}
                 onClick={() => toggle(piece.id)}
               >
-                <code>{`    <${piece.tag} />`}</code>
+                <span className="sr-only">{`Toggle ${piece.name}: `}</span>
+                {pieceTagsHtml?.[piece.id]
+                  ? <code dangerouslySetInnerHTML={{ __html: pieceTagsHtml[piece.id] }} />
+                  : <code>{`    <${piece.tag} />`}</code>}
               </button>
             ))}
-            <code>{'  </div>'}</code>
-            <code>{'</Playground>'}</code>
+            {closeDivHtml ? <code dangerouslySetInnerHTML={{ __html: closeDivHtml }} /> : <code>{'  </div>'}</code>}
+            {closePlaygroundHtml ? <code dangerouslySetInnerHTML={{ __html: closePlaygroundHtml }} /> : <code>{'</Playground>'}</code>}
           </div>
 
-          <CopyCommand command={`npm install @setemiojo/playground-${framework} @setemiojo/playground-templates`} />
+          <CopyCommand
+            command={installCommand}
+            html={installHtml?.[framework]}
+            label={`Copy ${framework} install command`}
+          />
         </div>
 
         <figure>
-          <div className="frame">
+          <div ref={frameRef} className="frame">
             {added.length === 0 && <p className="frame-empty">Press a line with a plus to add it here.</p>}
-            {kit && <Pieces kit={kit} added={added} />}
+            {added.length > 0 && !kit && !loadError && <p className="frame-empty" role="status">Loading components…</p>}
+            {added.length > 0 && !kit && loadError && (
+              <div className="frame-empty" role="alert">
+                <p>The components didn’t load.</p>
+                <button type="button" onClick={ensureKit}>Try again</button>
+              </div>
+            )}
+            {kit && (
+              <PiecesErrorBoundary>
+                <Pieces kit={kit} added={added} />
+              </PiecesErrorBoundary>
+            )}
           </div>
           <figcaption>These are the real components, running a small HTML page you can edit.</figcaption>
         </figure>
@@ -173,7 +255,7 @@ export function AssembleSection() {
   )
 }
 
-export function CopyCommand({ command }: { command: string }) {
+export function CopyCommand({ command, html, label }: { command: string, html?: string, label?: string }) {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -185,9 +267,10 @@ export function CopyCommand({ command }: { command: string }) {
 
   return (
     <div className="install">
-      <code>{command}</code>
+      {html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{command}</code>}
       <button
         type="button"
+        aria-label={label}
         onClick={() => navigator.clipboard.writeText(command).then(() => setCopied(true), () => {})}
       >
         <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
@@ -203,6 +286,7 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   const [messages, setMessages] = useState<ConsoleMessage[]>([])
   const filesRef = useRef(files)
   const activeRef = useRef('/index.html')
+  const lastHtmlRef = useRef<string | null>(null)
 
   const { events, editor } = useMemo(() => {
     const events = new core.EventEmitter()
@@ -227,14 +311,29 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
     if (!frame)
       return
     const onMessage = ({ source, data }: MessageEvent) => {
-      if (source === frame.contentWindow && data?.source === 'sample')
-        setMessages(current => [...current, { type: data.type, text: data.text, timestamp: Date.now() }].slice(-200))
+      if (source !== frame.contentWindow || data?.source !== 'sample')
+        return
+      const type = ALLOWED_CONSOLE_TYPES.has(data.type) ? data.type : 'log'
+      const text = typeof data.text === 'string' ? data.text : String(data.text ?? '')
+      setMessages(current => [...current, { type, text, timestamp: Date.now() }].slice(-200))
     }
     window.addEventListener('message', onMessage)
-    setMessages([])
-    frame.setAttribute('sandbox', 'allow-scripts')
-    frame.srcdoc = buildPage(files)
     return () => window.removeEventListener('message', onMessage)
+  }, [frame])
+
+  useEffect(() => {
+    if (!frame)
+      return
+    const nextHtml = buildPage(files)
+    if (nextHtml === lastHtmlRef.current)
+      return
+    const delay = lastHtmlRef.current === null ? 0 : 150
+    const timer = setTimeout(() => {
+      lastHtmlRef.current = nextHtml
+      frame.setAttribute('sandbox', 'allow-scripts')
+      frame.srcdoc = nextHtml
+    }, delay)
+    return () => clearTimeout(timer)
   }, [frame, files])
 
   const stable = useMemo<PlaygroundStableValue>(() => {

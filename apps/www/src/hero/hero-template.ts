@@ -1,6 +1,6 @@
 import type { Template } from '@setemiojo/playground-templates'
 
-export const FONT_URL = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;700&display=block'
+export const FONT_URL = 'https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;700&display=swap'
 
 export interface HeroSource {
   jsx: string

@@ -6,7 +6,7 @@ export default function App({
   onToggleTheme,
 }) {
   return (
-    <main className="hero">
+    <div className="hero">
       <header>
         <strong>Playground</strong>
         <nav>
@@ -31,6 +31,6 @@ export default function App({
           Edit this page
         </button>
       </footer>
-    </main>
+    </div>
   )
 }

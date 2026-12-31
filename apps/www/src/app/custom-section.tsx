@@ -2,7 +2,7 @@
 
 import type { EditorAdapter, EditorType } from '@setemiojo/playground-core'
 import type { Template } from '@setemiojo/playground-templates'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CopyCommand } from './assemble-section'
 import './custom-section.css'
 
@@ -12,36 +12,6 @@ const EDITORS: { id: EditorType, name: string, note: string }[] = [
 ]
 
 const PATH = '/my-template.js'
-
-const STARTER = `const server = \`import { createServer } from 'node:http'
-
-const page = '<h1>Made by you</h1>'
-
-createServer((request, response) => {
-  response.setHeader('Content-Type', 'text/html')
-  response.end(page)
-}).listen(3000)
-\`
-
-const manifest = {
-  type: 'module',
-  scripts: { dev: 'node server.js' },
-}
-
-export const myTemplate = {
-  id: 'my-template',
-  name: 'My template',
-  description: 'A web page from a Node.js server',
-  files: {
-    'package.json': { file: { contents: JSON.stringify(manifest) } },
-    'server.js': { file: { contents: server } },
-  },
-  dependencies: {},
-  devDependencies: {},
-  commands: { dev: 'npm run dev' },
-  entryFile: '/server.js',
-}
-`
 
 async function loadKit() {
   const [core, { default: stackblitz }] = await Promise.all([
@@ -90,13 +60,37 @@ function openInStackBlitz({ stackblitz }: Kit, template: Template) {
   )
 }
 
-export function CustomSection() {
+export function CustomSection({
+  starter,
+  starterHtml,
+  usageHtml,
+}: {
+  starter: string
+  starterHtml?: string
+  usageHtml?: Record<EditorType, string>
+}) {
   const sectionRef = useRef<HTMLElement>(null)
   const paneRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<EditorAdapter | null>(null)
+  const kitPromiseRef = useRef<Promise<Kit> | null>(null)
   const [kit, setKit] = useState<Kit | null>(null)
+  const [loadError, setLoadError] = useState(false)
   const [type, setType] = useState<EditorType>('codemirror')
   const [problem, setProblem] = useState('')
+
+  const ensureKit = useCallback(() => {
+    if (kit || kitPromiseRef.current)
+      return
+    setLoadError(false)
+    setProblem('')
+    const promise = loadKit()
+    kitPromiseRef.current = promise
+    promise.then(setKit).catch(() => {
+      kitPromiseRef.current = null
+      setLoadError(true)
+      setProblem('The editor didn’t load. Check your connection and try again.')
+    })
+  }, [kit])
 
   // Fetch the editor shortly before the section scrolls into view.
   useEffect(() => {
@@ -104,11 +98,11 @@ export function CustomSection() {
       if (!entry.isIntersecting)
         return
       observer.disconnect()
-      loadKit().then(setKit).catch(console.error)
+      ensureKit()
     }, { rootMargin: '200px' })
     observer.observe(sectionRef.current!)
     return () => observer.disconnect()
-  }, [])
+  }, [ensureKit])
 
   // Load the next editor behind the current one, then swap and carry the text across.
   useEffect(() => {
@@ -125,7 +119,7 @@ export function CustomSection() {
       pane.append(container)
       await editor.initialize(container, { theme: 'light', wordWrap: 'on', fontSize: 14, minimap: false })
       if (active)
-        await editor.openFile(PATH, editorRef.current?.getContent() ?? STARTER)
+        await editor.openFile(PATH, editorRef.current?.getContent() ?? starter)
       if (!active) {
         editor.destroy()
         container.remove()
@@ -143,12 +137,12 @@ export function CustomSection() {
     return () => {
       active = false
     }
-  }, [kit, type])
+  }, [kit, type, starter])
 
   const open = async () => {
     setProblem('')
     try {
-      openInStackBlitz(kit!, await readTemplate(editorRef.current?.getContent() ?? STARTER))
+      openInStackBlitz(kit!, await readTemplate(editorRef.current?.getContent() ?? starter))
     }
     catch (error) {
       setProblem(`This template can’t run yet. ${error instanceof Error ? error.message : error}`)
@@ -172,6 +166,7 @@ export function CustomSection() {
             included, to a full StackBlitz editor in a new tab.
           </p>
           <p role="alert" className="custom-problem">{problem}</p>
+          {loadError && <button type="button" className="custom-open" onClick={ensureKit}>Try again</button>}
 
           <fieldset className="framework">
             <legend>Editor</legend>
@@ -195,9 +190,15 @@ export function CustomSection() {
 
         <div className="custom-code">
           <div ref={paneRef} className="custom-pane">
-            <pre>{STARTER}</pre>
+            {starterHtml
+              ? <pre><code dangerouslySetInnerHTML={{ __html: starterHtml }} /></pre>
+              : <pre>{starter}</pre>}
           </div>
-          <CopyCommand command={`<Playground template={myTemplate} options={{ editor: '${type}' }}>`} />
+          <CopyCommand
+            command={`<Playground template={myTemplate} options={{ editor: '${type}' }}>`}
+            html={usageHtml?.[type]}
+            label={`Copy ${type} usage snippet`}
+          />
         </div>
       </div>
     </section>

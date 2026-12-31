@@ -13,6 +13,7 @@ export const preboot = () => PlaygroundEngine.preboot()
 
 export interface LiveWorkspaceProps {
   source: HeroSource
+  sourceLinesHtml?: string[]
   scheme: Scheme
   frameSlot: HTMLElement
   live: boolean
@@ -59,13 +60,23 @@ export function LiveWorkspace(props: LiveWorkspaceProps) {
   )
 }
 
-function Panes({ source, scheme, frameSlot, live, onHeadline, onLive, onEdit, onToggleTheme, onClose }: LiveWorkspaceProps) {
+function Panes({ source, sourceLinesHtml, scheme, frameSlot, live, onHeadline, onLive, onEdit, onToggleTheme, onClose }: LiveWorkspaceProps) {
   const { engine, status, previewUrl, terminalMessages, resetCode } = usePlaygroundContext()
   const frameRef = useRef<HTMLIFrameElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
   const editorMounted = useRef(false)
   const [editorShown, setEditorShown] = useState(false)
   const theme = useMemo(() => terminalTheme(scheme), [scheme])
+  const previewOrigin = useMemo(() => {
+    if (!previewUrl)
+      return null
+    try {
+      return new URL(previewUrl).origin
+    }
+    catch {
+      return null
+    }
+  }, [previewUrl])
 
   useEffect(() => {
     if (engine && previewUrl && frameRef.current)
@@ -73,10 +84,12 @@ function Panes({ source, scheme, frameSlot, live, onHeadline, onLive, onEdit, on
   }, [engine, previewUrl])
 
   useEffect(() => {
+    if (!previewOrigin)
+      return
     const postScheme = () =>
-      frameRef.current?.contentWindow?.postMessage({ source: 'hero-host', scheme }, '*')
+      frameRef.current?.contentWindow?.postMessage({ source: 'hero-host', scheme }, previewOrigin)
     const onMessage = (event: MessageEvent) => {
-      if (event.source !== frameRef.current?.contentWindow || event.data?.source !== 'hero')
+      if (event.source !== frameRef.current?.contentWindow || event.origin !== previewOrigin || event.data?.source !== 'hero')
         return
       if (event.data.type === 'ready')
         postScheme()
@@ -91,7 +104,7 @@ function Panes({ source, scheme, frameSlot, live, onHeadline, onLive, onEdit, on
     if (live)
       postScheme()
     return () => window.removeEventListener('message', onMessage)
-  }, [scheme, live, onLive, onEdit, onToggleTheme])
+  }, [scheme, live, previewOrigin, onLive, onEdit, onToggleTheme])
 
   // <PlaygroundEditor> waits for 'ready'. The files are on disk as soon as the
   // install starts, so mount the engine's editor then and let people type.
@@ -122,7 +135,7 @@ function Panes({ source, scheme, frameSlot, live, onHeadline, onLive, onEdit, on
             <div className="playground-editor">
               <div ref={editorRef} className="editor-container" />
             </div>
-            {!editorShown && <SourceListing code={source.jsx} />}
+            {!editorShown && <SourceListing code={source.jsx} linesHtml={sourceLinesHtml} />}
           </>
         )}
         terminal={<Terminal messages={terminalMessages} theme={theme} fontFamily="JetBrains Mono, monospace" fontSize={12} />}

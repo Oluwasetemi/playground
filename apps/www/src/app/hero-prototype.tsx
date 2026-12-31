@@ -38,10 +38,13 @@ function toggleStoredScheme() {
   catch {}
 }
 
-export function SourceListing({ code }: { code: string }) {
+export function SourceListing({ code, linesHtml }: { code: string, linesHtml?: string[] }) {
+  const lines = linesHtml ?? code.trimEnd().split('\n')
   return (
     <ol className="source-listing" aria-label="Source of this page">
-      {code.trimEnd().split('\n').map((line, i) => <li key={i}>{line || ' '}</li>)}
+      {linesHtml
+        ? lines.map((html, i) => <li key={i} dangerouslySetInnerHTML={{ __html: html || ' ' }} />)
+        : lines.map((line, i) => <li key={i}>{line || ' '}</li>)}
     </ol>
   )
 }
@@ -75,12 +78,22 @@ export function WorkspaceShell({ status, actions, files, editor, terminal, onClo
 
 const loadWorkspace = () => import('./live-workspace')
 
-export function HeroPrototype({ source, children }: { source: HeroSource, children: ReactNode }) {
+export function HeroPrototype({
+  source,
+  sourceLinesHtml,
+  children,
+}: {
+  source: HeroSource
+  sourceLinesHtml?: string[]
+  children: ReactNode
+}) {
   const sheetRef = useRef<HTMLDivElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
+  const warmedRef = useRef(false)
   const [frameSlot, setFrameSlot] = useState<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   const [live, setLive] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [headline, setHeadline] = useState<string>()
   const [scheme, setScheme] = useState<Scheme>('light')
   const [Workspace, setWorkspace] = useState<ComponentType<LiveWorkspaceProps> | null>(null)
@@ -98,16 +111,26 @@ export function HeroPrototype({ source, children }: { source: HeroSource, childr
     setScheme(resolveScheme())
   }, [])
 
-  // Hover or focus starts the runtime early, so the click has less to wait for.
+  // Hover or focus starts the runtime early once, so the click has less to wait for.
   const warmUp = useCallback(() => {
-    loadWorkspace().then(module => module.preboot()).catch(() => {})
+    if (warmedRef.current)
+      return
+    warmedRef.current = true
+    loadWorkspace()
+      .then(module => module.preboot())
+      .catch(() => {
+        warmedRef.current = false
+      })
   }, [])
 
   const openWorkspace = useCallback(() => {
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     window.scrollTo({ top: 0, behavior: reduce ? 'instant' : 'smooth' })
+    setLoadError(false)
     setOpen(true)
-    loadWorkspace().then(module => setWorkspace(() => module.LiveWorkspace))
+    loadWorkspace()
+      .then(module => setWorkspace(() => module.LiveWorkspace))
+      .catch(() => setLoadError(true))
   }, [])
 
   const closeWorkspace = useCallback(() => setOpen(false), [])
@@ -139,24 +162,27 @@ export function HeroPrototype({ source, children }: { source: HeroSource, childr
     return () => window.removeEventListener('resize', onResize)
   }, [open])
 
-  // Hand focus to whichever surface is now in charge.
+  // Hand focus to whichever surface is now in charge (only when open toggles, never when `live` flips).
   const wasOpen = useRef(false)
   useEffect(() => {
+    if (open === wasOpen.current)
+      return
+    wasOpen.current = open
     if (open)
       workspaceRef.current?.querySelector<HTMLElement>('[data-close]')?.focus({ preventScroll: true })
-    else if (wasOpen.current)
+    else
       sheetRef.current?.querySelector<HTMLElement>(live ? 'iframe' : '.edit')?.focus({ preventScroll: true })
-    wasOpen.current = open
   }, [open, live])
 
   return (
-    <>
+    <main>
       <div className="stage" data-open={open}>
         <div ref={workspaceRef} inert={!open}>
           {Workspace && frameSlot
             ? (
                 <Workspace
                   source={source}
+                  sourceLinesHtml={sourceLinesHtml}
                   scheme={scheme}
                   frameSlot={frameSlot}
                   live={live}
@@ -169,8 +195,9 @@ export function HeroPrototype({ source, children }: { source: HeroSource, childr
               )
             : (
                 <WorkspaceShell
-                  status="Starting the runtime"
-                  editor={<SourceListing code={source.jsx} />}
+                  status={loadError ? 'The workspace didn’t load.' : 'Starting the runtime'}
+                  actions={loadError ? <button type="button" onClick={openWorkspace}>Try again</button> : undefined}
+                  editor={<SourceListing code={source.jsx} linesHtml={sourceLinesHtml} />}
                   onClose={closeWorkspace}
                 />
               )}
@@ -190,6 +217,6 @@ export function HeroPrototype({ source, children }: { source: HeroSource, childr
         </div>
       </div>
       <div inert={open}>{children}</div>
-    </>
+    </main>
   )
 }

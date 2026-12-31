@@ -87,6 +87,10 @@
   white-space: pre-wrap;
 }
 
+.custom-pane > pre code {
+  font: inherit;
+}
+
 .custom-editor {
   position: absolute;
   inset: 0;

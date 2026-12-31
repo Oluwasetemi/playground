@@ -19,12 +19,47 @@
   color-scheme: light;
 }
 
+@font-face {
+  font-family: 'Archivo Fallback';
+  src: local('Arial'), local('Helvetica Neue');
+  ascent-override: 92%;
+  descent-override: 22%;
+  line-gap-override: 0%;
+}
+
 body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 400 15px/1.4 Archivo, sans-serif;
+  font: 400 15px/1.4 Archivo, 'Archivo Fallback', sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Monochrome syntax highlighting shared by static Shiki blocks (adapts to .start inversion). */
+:is(code, .source-listing) b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+:is(code, .source-listing) i {
+  color: var(--quiet);
+  font-style: italic;
+}
+
+:is(code, .source-listing) .q {
+  color: var(--quiet);
 }
 
 html:has(.stage[data-open='true']) {
@@ -273,6 +308,49 @@ html:has(.stage[data-open='true']) {
 :is(.stage, .assemble, .custom) .cm-editor .cm-line span {
   color: var(--ink) !important;
   text-decoration: none;
+}
+
+:is(.stage, .assemble, .custom) .cm-editor .cm-line :is(
+  .tok-keyword,
+  .tok-operatorKeyword,
+  .tok-controlKeyword,
+  .tok-definitionKeyword,
+  .tok-moduleKeyword,
+  .tok-typeName,
+  .tok-tagName
+) {
+  font-weight: 700;
+}
+
+:is(.stage, .assemble, .custom) .cm-editor .cm-line :is(
+  .tok-comment,
+  .tok-lineComment,
+  .tok-blockComment,
+  .tok-docComment
+) {
+  color: var(--quiet) !important;
+  font-style: italic;
+}
+
+:is(.stage, .assemble, .custom) .cm-editor .cm-line :is(
+  .tok-punctuation,
+  .tok-separator,
+  .tok-bracket,
+  .tok-brace,
+  .tok-angleBracket
+) {
+  color: var(--quiet) !important;
+}
+
+:is(.stage, .assemble, .custom) .cm-tooltip {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+:is(.stage, .assemble, .custom) .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 :is(.stage, .assemble, .custom) .cm-editor .cm-activeLine,

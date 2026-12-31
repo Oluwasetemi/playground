@@ -7,7 +7,9 @@ import './start-section.css'
 
 export interface Guide {
   install: string
+  installHtml?: string
   example: string
+  exampleHtml?: string
 }
 
 type PackageId = 'react' | 'vue' | 'core'
@@ -25,7 +27,7 @@ const NOTES: Record<PackageId, ReactNode> = {
   ),
 }
 
-export function StartSection({ guides }: { guides: Record<PackageId, Guide> }) {
+export function StartSection({ guides, headersHtml }: { guides: Record<PackageId, Guide>, headersHtml?: string }) {
   const [selected, setSelected] = useState<PackageId>('react')
 
   const option = (id: PackageId, word: string, label?: string) => (
@@ -62,7 +64,11 @@ export function StartSection({ guides }: { guides: Record<PackageId, Guide> }) {
           <div key={id} className="start-guide" data-selected={id === selected}>
             <div className="start-steps">
               <p>{NOTES[id]}</p>
-              <CopyCommand command={guides[id].install} />
+              <CopyCommand
+                command={guides[id].install}
+                html={guides[id].installHtml}
+                label={`Copy ${id} install command`}
+              />
               <p>
                 Your page also has to send two headers, or the runtime won’t start.
                 {' '}
@@ -70,7 +76,9 @@ export function StartSection({ guides }: { guides: Record<PackageId, Guide> }) {
                 .
               </p>
               <pre>
-                <code>{'Cross-Origin-Opener-Policy: same-origin\nCross-Origin-Embedder-Policy: require-corp'}</code>
+                {headersHtml
+                  ? <code dangerouslySetInnerHTML={{ __html: headersHtml }} />
+                  : <code>{'Cross-Origin-Opener-Policy: same-origin\nCross-Origin-Embedder-Policy: require-corp'}</code>}
               </pre>
               <p className="start-links">
                 <a href={`${REPO}/tree/main/packages/${id}#readme`}>Read the full guide</a>
@@ -78,7 +86,11 @@ export function StartSection({ guides }: { guides: Record<PackageId, Guide> }) {
               </p>
             </div>
             <div className="start-example">
-              <CopyCommand command={guides[id].example} />
+              <CopyCommand
+                command={guides[id].example}
+                html={guides[id].exampleHtml}
+                label={`Copy ${id} example`}
+              />
             </div>
           </div>
         ))}
