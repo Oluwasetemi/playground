@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { AssembleSection } from './assemble-section'
+import { CustomSection } from './custom-section'
 import { HeroPrototype } from './hero-prototype'
 import { OwnershipSection } from './ownership-section'
 import { StartSection } from './start-section'
@@ -28,6 +29,7 @@ export default function Page() {
       <AssembleSection />
       <OwnershipSection />
       <TemplatesSection />
+      <CustomSection />
       <StartSection guides={{ react: readGuide('react'), vue: readGuide('vue'), core: readGuide('core') }} />
     </HeroPrototype>
   )

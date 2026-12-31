@@ -1,0 +1,173 @@
+.custom {
+  padding: 0 clamp(20px, 2.8vw, 44px) clamp(64px, 12vh, 128px);
+  background: var(--paper);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.custom h2 {
+  margin: 0;
+  font-size: min(7.4vw, 6.5rem);
+  font-stretch: 75%;
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+.custom-body {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(24px, 4vw, 64px);
+  margin-top: clamp(28px, 5vh, 56px);
+}
+
+.custom-steps {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 20px;
+}
+
+.custom p {
+  max-width: 30em;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.custom .framework {
+  margin-top: auto;
+}
+
+.custom-open {
+  padding: 18px 28px;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.custom-open:active {
+  transform: scale(0.97);
+}
+
+.custom button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.custom-problem {
+  font-weight: 600;
+}
+
+.custom-problem:empty {
+  display: none;
+}
+
+.custom-code {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+
+.custom-pane {
+  position: relative;
+  height: clamp(400px, 66svh, 720px);
+  overflow: hidden;
+  border: 1px solid var(--ink);
+}
+
+/* What you see until the editor arrives. */
+.custom-pane > pre {
+  margin: 0;
+  padding: 4px 0 4px 42px;
+  font: 14px/1.7 'JetBrains Mono', monospace;
+  white-space: pre-wrap;
+}
+
+.custom-editor {
+  position: absolute;
+  inset: 0;
+}
+
+.custom-editor:not([data-ready]) {
+  visibility: hidden;
+}
+
+.custom-editor .cm-editor {
+  height: 100%;
+}
+
+.custom .install {
+  box-sizing: border-box;
+}
+
+.custom .install code {
+  overflow-wrap: anywhere;
+}
+
+.custom .cm-editor .cm-gutters {
+  border: 0;
+  background: var(--paper);
+  color: var(--quiet);
+}
+
+/* Black and white skin for Monaco */
+
+.custom .monaco-editor {
+  --vscode-editor-background: var(--paper) !important;
+  --vscode-editor-foreground: var(--ink) !important;
+  --vscode-editorGutter-background: var(--paper) !important;
+  --vscode-editorLineNumber-foreground: var(--quiet) !important;
+  --vscode-editorLineNumber-activeForeground: var(--ink) !important;
+  --vscode-editorCursor-foreground: var(--ink) !important;
+  --vscode-editor-lineHighlightBorder: var(--desk) !important;
+  --vscode-editor-selectionBackground: light-dark(#bbb, #555) !important;
+  --vscode-editor-inactiveSelectionBackground: light-dark(#ddd, #333) !important;
+  --vscode-focusBorder: transparent !important;
+}
+
+.custom .monaco-editor .view-line [class*='mtk'],
+.custom .monaco-editor .view-line [class*='bracket-highlighting'] {
+  color: var(--ink) !important;
+}
+
+.custom .monaco-editor .cursor {
+  border-color: var(--ink) !important;
+  background-color: var(--ink) !important;
+}
+
+.custom .monaco-editor .current-line {
+  border-color: var(--desk) !important;
+}
+
+.custom .monaco-editor .core-guide {
+  box-shadow: 1px 0 0 0 var(--line) inset !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .custom-open {
+    transition: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .custom h2 {
+    font-size: min(13vw, 13vh);
+  }
+
+  .custom-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .custom .framework {
+    margin-top: 12px;
+  }
+
+  .custom-pane {
+    height: 440px;
+  }
+}

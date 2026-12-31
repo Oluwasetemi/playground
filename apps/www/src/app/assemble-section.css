@@ -338,9 +338,7 @@
     order: 1;
   }
 
-  .framework,
-  .snippet,
-  .assemble .install {
+  .assemble :is(.framework, .snippet, .install) {
     order: 2;
   }
 

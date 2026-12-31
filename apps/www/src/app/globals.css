@@ -265,26 +265,26 @@ html:has(.stage[data-open='true']) {
   background: var(--paper);
 }
 
-:is(.stage, .assemble) .cm-editor .cm-scroller {
+:is(.stage, .assemble, .custom) .cm-editor .cm-scroller {
   font: 14px/1.7 'JetBrains Mono', monospace;
 }
 
-:is(.stage, .assemble) .cm-editor .cm-content,
-:is(.stage, .assemble) .cm-editor .cm-line span {
+:is(.stage, .assemble, .custom) .cm-editor .cm-content,
+:is(.stage, .assemble, .custom) .cm-editor .cm-line span {
   color: var(--ink) !important;
   text-decoration: none;
 }
 
-:is(.stage, .assemble) .cm-editor .cm-activeLine,
-:is(.stage, .assemble) .cm-editor .cm-activeLineGutter {
+:is(.stage, .assemble, .custom) .cm-editor .cm-activeLine,
+:is(.stage, .assemble, .custom) .cm-editor .cm-activeLineGutter {
   background: var(--desk) !important;
 }
 
-:is(.stage, .assemble) .cm-editor .cm-cursor {
+:is(.stage, .assemble, .custom) .cm-editor .cm-cursor {
   border-left: 2px solid var(--ink) !important;
 }
 
-:is(.stage, .assemble) .cm-editor .cm-selectionBackground {
+:is(.stage, .assemble, .custom) .cm-editor .cm-selectionBackground {
   background: light-dark(#bbb, #555) !important;
 }
 
