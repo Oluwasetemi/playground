@@ -1,0 +1,116 @@
+/* The page's colours, swapped. */
+.ownership {
+  --ink: light-dark(#fff, #000);
+  --paper: light-dark(#000, #fff);
+
+  padding: clamp(48px, 8vh, 96px) clamp(20px, 2.8vw, 44px) clamp(64px, 12vh, 128px);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.ownership h2,
+.ownership dt {
+  font-stretch: 75%;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.ownership h2 {
+  margin: 0;
+  font-size: min(7.4vw, 6.5rem);
+  line-height: 0.95;
+}
+
+.ownership-group {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(24px, 4vw, 64px);
+  margin-top: clamp(56px, 11vh, 112px);
+}
+
+.ownership-intro {
+  position: sticky;
+  top: 32px;
+  align-self: start;
+}
+
+.ownership h3 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.ownership p {
+  max-width: 24em;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.ownership dl {
+  display: grid;
+  gap: clamp(32px, 6vh, 56px);
+  margin: 0;
+}
+
+.ownership dt {
+  font-size: min(8vw, 7rem);
+  line-height: 0.95;
+}
+
+.ownership dd {
+  max-width: 34em;
+  margin: 12px 0 0;
+  text-wrap: pretty;
+}
+
+/* Hollow letters mark what isn't yours. */
+.ownership-group[data-hollow='true'] dt {
+  color: transparent;
+  letter-spacing: -0.015em;
+  -webkit-text-stroke: 2px var(--ink);
+  paint-order: stroke fill;
+}
+
+.ownership a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.ownership a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .ownership-group[data-hollow='true'] dt {
+    color: CanvasText;
+    -webkit-text-stroke: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .ownership h2 {
+    font-size: min(13vw, 13vh);
+  }
+
+  .ownership-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+
+  .ownership-intro {
+    position: static;
+  }
+
+  .ownership dt {
+    font-size: 15vw;
+  }
+
+  .ownership-group[data-hollow='true'] dt {
+    -webkit-text-stroke-width: 1.5px;
+  }
+}
