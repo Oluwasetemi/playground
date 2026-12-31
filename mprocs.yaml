@@ -2,31 +2,31 @@ proc_list_title: Playgrounds
 
 procs:
   vite:
-    cmd: ["pnpm", "--filter", "demo", "exec", "vite", "--port", "5173", "--strictPort"]
+    cmd: [pnpm, --filter, demo, exec, vite, --port, '5173', --strictPort]
     stop: SIGINT
 
   nextjs:
-    cmd: ["pnpm", "--filter", "demo-nextjs", "exec", "next", "dev", "--port", "3000"]
+    cmd: [pnpm, --filter, demo-nextjs, exec, next, dev, --port, '3000']
     stop: SIGINT
 
   nuxt:
-    cmd: ["pnpm", "--filter", "demo-nuxt", "exec", "nuxt", "dev", "--port", "3001"]
+    cmd: [pnpm, --filter, demo-nuxt, exec, nuxt, dev, --port, '3001']
     env:
-      NUXT_TELEMETRY_DISABLED: "1"
+      NUXT_TELEMETRY_DISABLED: '1'
     stop: SIGINT
 
   packages-watch:
-    cmd: ["pnpm", "exec", "turbo", "run", "dev", "--filter=./packages/*"]
+    cmd: [pnpm, exec, turbo, run, dev, '--filter=./packages/*']
     autostart: false
 
   test:
-    cmd: ["pnpm", "test"]
+    cmd: [pnpm, test]
     autostart: false
 
   typecheck:
-    cmd: ["pnpm", "run", "typecheck"]
+    cmd: [pnpm, run, typecheck]
     autostart: false
 
   lint:
-    cmd: ["pnpm", "run", "lint"]
+    cmd: [pnpm, run, lint]
     autostart: false
