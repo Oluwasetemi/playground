@@ -1,9 +1,11 @@
 import type { FileSystemTree, WebContainer } from '@webcontainer/api'
 import type { MockInstance } from 'vitest'
-import type { Template } from './types'
+import type { PlaygroundEvents, Template } from './types'
 import { WebContainer as MockedWebContainer } from '@webcontainer/api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CodeMirrorEditor } from '../editor/CodeMirrorEditor'
 import { $isPlatformSupported } from '../state/stores'
+import { EventEmitter } from './EventEmitter'
 import { PlaygroundEngine } from './PlaygroundEngine'
 
 function makeTemplate(
@@ -416,5 +418,201 @@ describe('playgroundEngine', () => {
       vi.doUnmock('prettier/plugins/typescript')
       vi.doUnmock('prettier/plugins/html')
     }
+  })
+
+  it('preserves selection state when re-opening the active file in CodeMirrorEditor', async () => {
+    const events = new EventEmitter<PlaygroundEvents>()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const editor = new CodeMirrorEditor(events)
+    try {
+      await editor.initialize(container, { theme: 'light' })
+      await editor.openFile('/style.css', 'zero')
+
+      // Simulate typing at the end so the live cursor moves past offset 0 without changing files.
+      const view = (editor as unknown as {
+        view: {
+          state: { selection: { main: { head: number } } }
+          dispatch: (spec: { changes: { from: number, to: number, insert: string }, selection: { anchor: number } }) => void
+        }
+      }).view
+      view.dispatch({
+        changes: { from: 4, to: 4, insert: ' one' },
+        selection: { anchor: 8 },
+      })
+      expect(view.state.selection.main.head).toBe(8)
+
+      // On main, openFile skips saving activeFile state and restores the old offset-0 selection.
+      await editor.openFile('/style.css', 'zero one')
+      expect(editor.getContent()).toBe('zero one')
+      expect(view.state.selection.main.head).toBe(8)
+    }
+    finally {
+      editor.destroy()
+      container.remove()
+    }
+  })
+
+  it('flushes pending edits and awaits in-flight writes before reading in PlaygroundEngine.openFile', async () => {
+    const { wc, files } = createInMemoryWebContainer()
+    let gateWrites = false
+    let releaseWrite: (() => void) | undefined
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve
+    })
+    vi.mocked(wc.fs.writeFile).mockImplementation(async (path: string, content: string | Uint8Array) => {
+      if (gateWrites && path === '/style.css')
+        await writeGate
+      files.set(path, typeof content === 'string' ? content : new TextDecoder().decode(content))
+    })
+
+    bootSpy.mockResolvedValue(wc)
+    const template = makeTemplate('flush-open', {
+      'style.css': { file: { contents: 'a { color: red; }' } },
+    }, {}, {}, '/style.css')
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+    gateWrites = true
+
+    const internal = engine as unknown as {
+      events: EventEmitter<PlaygroundEvents>
+      editor: {
+        flushPendingChanges: () => void
+        openFile: (path: string, content: string) => Promise<void>
+      }
+    }
+    vi.spyOn(internal.editor, 'flushPendingChanges').mockImplementation(() => {
+      internal.events.emit('file:change', '/style.css', 'a { color: blue; }')
+    })
+    const openSpy = vi.spyOn(internal.editor, 'openFile').mockResolvedValue()
+
+    const openPromise = engine.openFile('/style.css')
+    await Promise.resolve()
+    // FS still has old content while the flushed write is in flight.
+    expect(files.get('/style.css')).toBe('a { color: red; }')
+    expect(openSpy).not.toHaveBeenCalled()
+
+    releaseWrite!()
+    await openPromise
+
+    expect(files.get('/style.css')).toBe('a { color: blue; }')
+    expect(openSpy).toHaveBeenCalledWith('/style.css', 'a { color: blue; }')
+  })
+
+  it('ignores stale openFile completions, serializes overlapping writes, and lets updateFile win over pending edits', async () => {
+    const { wc, files } = createInMemoryWebContainer()
+    let gateFirst = false
+    let releaseFirst: (() => void) | undefined
+    const firstWriteGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    const writeOrder: string[] = []
+    vi.mocked(wc.fs.writeFile).mockImplementation(async (path: string, content: string | Uint8Array) => {
+      const text = typeof content === 'string' ? content : new TextDecoder().decode(content)
+      if (gateFirst && path === '/a.js' && text === 'a-v1')
+        await firstWriteGate
+      writeOrder.push(`${path}:${text}`)
+      files.set(path, text)
+    })
+
+    bootSpy.mockResolvedValue(wc)
+    const template = makeTemplate('race-open', {
+      'a.js': { file: { contents: 'a-v0' } },
+      'b.js': { file: { contents: 'b-v0' } },
+    }, {}, {}, '/a.js')
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+
+    const internal = engine as unknown as {
+      events: EventEmitter<PlaygroundEvents>
+      editor: {
+        flushPendingChanges: () => void
+        openFile: (path: string, content: string) => Promise<void>
+      }
+    }
+    const opened: string[] = []
+    vi.spyOn(internal.editor, 'openFile').mockImplementation(async (path, content) => {
+      opened.push(`${path}:${content}`)
+    })
+
+    // Overlapping writes to /a.js must complete in order (a-v1 then a-v2).
+    gateFirst = true
+    const w1 = engine.updateFile('/a.js', 'a-v1')
+    const w2 = engine.updateFile('/a.js', 'a-v2')
+
+    // Click /a.js while its write is blocked, then click /b.js: /b.js must win.
+    const openA = engine.openFile('/a.js')
+    const openB = engine.openFile('/b.js')
+    await openB
+    releaseFirst!()
+    await Promise.all([w1, w2, openA])
+
+    expect(writeOrder).toEqual(['/a.js:a-v1', '/a.js:a-v2'])
+    expect(files.get('/a.js')).toBe('a-v2')
+    expect(opened).toEqual(['/b.js:b-v0'])
+
+    // Pending editor typing must flush before updateFile so explicit X wins on openFile.
+    let pending: string | null = 'typed-old'
+    vi.spyOn(internal.editor, 'flushPendingChanges').mockImplementation(() => {
+      if (pending !== null) {
+        const value = pending
+        pending = null
+        internal.events.emit('file:change', '/a.js', value)
+      }
+    })
+    await engine.updateFile('/a.js', 'explicit-X')
+    await engine.openFile('/a.js')
+    expect(files.get('/a.js')).toBe('explicit-X')
+    expect(opened.at(-1)).toBe('/a.js:explicit-X')
+  })
+
+  it('waits for pending writes before snapshotting and diffing in switchTemplate', async () => {
+    const { wc, files } = createInMemoryWebContainer()
+    let gateWrite = false
+    let releaseWrite: (() => void) | undefined
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve
+    })
+    vi.mocked(wc.fs.writeFile).mockImplementation(async (path: string, content: string | Uint8Array) => {
+      const text = typeof content === 'string' ? content : new TextDecoder().decode(content)
+      if (gateWrite && path === '/index.js' && text === 'tpl-a-edited')
+        await writeGate
+      files.set(path, text)
+    })
+
+    bootSpy.mockResolvedValue(wc)
+    const templateA = makeTemplate('sw-a', {
+      'index.js': { file: { contents: 'tpl-a-orig' } },
+    })
+    const templateB = makeTemplate('sw-b', {
+      'index.js': { file: { contents: 'tpl-b-orig' } },
+    })
+
+    engine = new PlaygroundEngine({ autoSave: true })
+    await engine.initialize(templateA)
+    gateWrite = true
+
+    const internal = engine as unknown as {
+      events: EventEmitter<PlaygroundEvents>
+      editor: { flushPendingChanges: () => void }
+    }
+    let pending: string | null = 'tpl-a-edited'
+    vi.spyOn(internal.editor, 'flushPendingChanges').mockImplementation(() => {
+      if (pending !== null) {
+        const value = pending
+        pending = null
+        internal.events.emit('file:change', '/index.js', value)
+      }
+    })
+
+    const switchPromise = engine.switchTemplate(templateB)
+    await Promise.resolve()
+    releaseWrite!()
+    await switchPromise
+
+    expect(JSON.parse(storageData.get('playground-sw-a')!).files['/index.js']).toBe('tpl-a-edited')
+    expect(files.get('/index.js')).toBe('tpl-b-orig')
   })
 })

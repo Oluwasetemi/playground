@@ -47,6 +47,9 @@ export class PlaygroundEngine {
   private editorContainer: HTMLElement | null = null
   private editorInitialized: boolean = false
   private eventHandlersAttached: boolean = false
+  private pendingWrites = new Map<string, Promise<void>>()
+  private fileWriteVersions = new Map<string, number>()
+  private openFileRequestId = 0
   private pendingSnapshotRestore: PlaygroundSnapshot | null = null
   private currentLineNumbers: boolean
 
@@ -165,8 +168,9 @@ export class PlaygroundEngine {
       this.setStatus('initializing')
       playgroundActions.setStatus('initializing')
 
-      // Flush pending edits and stop previous autosave before switching
+      // Flush pending edits and wait for in-flight writes before snapshotting/diffing
       this.editor.flushPendingChanges()
+      await this.waitForAllPendingWrites()
       this.stopAutoSave()
 
       // Save the outgoing template's snapshot when autosave is enabled
@@ -245,8 +249,9 @@ export class PlaygroundEngine {
       throw new Error('Filesystem not initialized')
     }
 
-    // Use silent: true to prevent circular file:change events
-    await this.filesystemManager.writeFile(path, content, { silent: true })
+    // Flush pending editor edits first so this explicit write wins last, and serialize writes per path.
+    this.editor.flushPendingChanges()
+    return this.queueFileWrite(path, content)
   }
 
   async openFile(path: string): Promise<void> {
@@ -254,7 +259,32 @@ export class PlaygroundEngine {
       throw new Error('Filesystem not initialized')
     }
 
-    const content = await this.filesystemManager.readFile(path)
+    const requestId = ++this.openFileRequestId
+    this.editor.flushPendingChanges()
+    await this.waitForPendingWrite(path)
+    if (requestId !== this.openFileRequestId || !this.filesystemManager) {
+      return
+    }
+
+    const versionBeforeRead = this.fileWriteVersions.get(path) ?? 0
+    let content = await this.filesystemManager.readFile(path)
+    if (requestId !== this.openFileRequestId || !this.filesystemManager) {
+      return
+    }
+
+    // If typing or a direct write landed during the read, flush and re-read so newer text wins.
+    this.editor.flushPendingChanges()
+    if ((this.fileWriteVersions.get(path) ?? 0) !== versionBeforeRead || this.pendingWrites.has(path)) {
+      await this.waitForPendingWrite(path)
+      if (requestId !== this.openFileRequestId || !this.filesystemManager) {
+        return
+      }
+      content = await this.filesystemManager.readFile(path)
+      if (requestId !== this.openFileRequestId || !this.filesystemManager) {
+        return
+      }
+    }
+
     await this.editor.openFile(path, content)
   }
 
@@ -534,6 +564,7 @@ export class PlaygroundEngine {
 
     try {
       this.editor.flushPendingChanges()
+      await this.waitForAllPendingWrites()
       this.pendingSnapshotRestore = null
       this.persistence.clearSnapshot()
 
@@ -667,6 +698,7 @@ export class PlaygroundEngine {
 
   async cleanup(): Promise<void> {
     this.editor.flushPendingChanges()
+    await this.waitForAllPendingWrites()
     this.stopAutoSave()
 
     this.editor.destroy()
@@ -684,6 +716,8 @@ export class PlaygroundEngine {
 
     this.events.removeAllListeners()
     this.eventHandlersAttached = false
+    this.pendingWrites.clear()
+    this.fileWriteVersions.clear()
 
     this.filesystemManager = null
     this.preview = null
@@ -828,16 +862,47 @@ export class PlaygroundEngine {
       return
     this.eventHandlersAttached = true
 
-    this.events.on('file:change', async (path, content) => {
+    this.events.on('file:change', (path, content) => {
       if (path && !path.endsWith('/')) {
-        try {
-          await this.updateFile(path, content)
-        }
-        catch (error) {
+        void this.queueFileWrite(path, content).catch((error) => {
           console.error('Failed to update file:', error)
-        }
+        })
       }
     })
+  }
+
+  private queueFileWrite(path: string, content: string): Promise<void> {
+    this.fileWriteVersions.set(path, (this.fileWriteVersions.get(path) ?? 0) + 1)
+    const previous = this.pendingWrites.get(path)
+    const run = async () => {
+      if (!this.filesystemManager) {
+        throw new Error('Filesystem not initialized')
+      }
+      // Use silent: true to prevent circular file:change events
+      await this.filesystemManager.writeFile(path, content, { silent: true })
+    }
+    const write = previous ? previous.then(run) : run()
+    const tracked = write.catch(() => {}).finally(() => {
+      if (this.pendingWrites.get(path) === tracked) {
+        this.pendingWrites.delete(path)
+      }
+    })
+    this.pendingWrites.set(path, tracked)
+    return write
+  }
+
+  private async waitForPendingWrite(path: string): Promise<void> {
+    let pending = this.pendingWrites.get(path)
+    while (pending) {
+      await pending
+      pending = this.pendingWrites.get(path)
+    }
+  }
+
+  private async waitForAllPendingWrites(): Promise<void> {
+    while (this.pendingWrites.size > 0) {
+      await Promise.all(Array.from(this.pendingWrites.values()))
+    }
   }
 
   private setStatus(status: PlaygroundStatus): void {

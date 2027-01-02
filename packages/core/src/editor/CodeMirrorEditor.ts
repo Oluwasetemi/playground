@@ -130,8 +130,8 @@ export class CodeMirrorEditor implements EditorAdapter {
     // Flush any pending debounced edit for the previous file BEFORE switching
     this.flushPendingChanges()
 
-    // Save the current file's EditorState (including undo history)
-    if (this.activeFile && this.activeFile !== path) {
+    // Save the current file's EditorState (including undo history) even when re-opening the active file
+    if (this.activeFile) {
       this.states.set(this.activeFile, this.view.state)
     }
 
