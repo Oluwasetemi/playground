@@ -7,6 +7,7 @@ const mockState = vi.hoisted(() => ({
   triggerLive: null as null | (() => void),
   consoleMessages: [] as Array<{ type: string, text: string, timestamp: number }>,
   fakeFrame: null as HTMLIFrameElement | null,
+  emitFileChange: null as null | ((path: string, content: string) => void),
 }))
 
 vi.mock('./live-workspace', () => ({
@@ -25,8 +26,13 @@ vi.mock('./live-workspace', () => ({
 
 vi.mock('@setemiojo/playground-core', () => ({
   EventEmitter: class {
-    on() {
-      return () => {}
+    on(event: string, handler: (path: string, content: string) => void) {
+      if (event === 'file:change')
+        mockState.emitFileChange = handler
+      return () => {
+        if (mockState.emitFileChange === handler)
+          mockState.emitFileChange = null
+      }
     }
   },
   CodeMirrorEditor: class {
@@ -50,12 +56,13 @@ vi.mock('@setemiojo/playground-react', async () => {
         consoleMessages: Array<{ type: string, text: string, timestamp: number }>
       } | null
       const ref = React.useRef<HTMLIFrameElement>(null)
+      const engine = volatile?.engine
       React.useEffect(() => {
-        if (ref.current && volatile) {
+        if (ref.current && engine) {
           mockState.fakeFrame = ref.current
-          volatile.engine.mountPreview(ref.current)
+          engine.mountPreview(ref.current)
         }
-      }, [volatile])
+      }, [engine])
       mockState.consoleMessages = volatile?.consoleMessages ?? []
       return (
         <div>
@@ -80,6 +87,7 @@ describe('heroPrototype and AssembleSection', () => {
     mockState.triggerLive = null
     mockState.consoleMessages = []
     mockState.fakeFrame = null
+    mockState.emitFileChange = null
 
     window.scrollTo = vi.fn()
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -150,5 +158,80 @@ describe('heroPrototype and AssembleSection', () => {
     expect(mockState.consoleMessages[0].type).toBe('log')
     expect(mockState.consoleMessages[0].text).toBe('[object Object]')
     expect(screen.getByText('[object Object]')).toBeInTheDocument()
+  })
+
+  it('fills sandbox and srcdoc again when the output panel remounts', async () => {
+    render(<AssembleSection />)
+
+    const panel = screen.getByRole('button', { name: /PlaygroundPanel/ })
+    fireEvent.click(panel)
+
+    const first = await screen.findByTitle('Sample preview') as HTMLIFrameElement
+    // Stay below the 150ms edit debounce so this asserts an immediate initial fill.
+    await waitFor(() => {
+      expect(first).toHaveAttribute('sandbox', 'allow-scripts')
+      expect(first.srcdoc).toContain('Hello there')
+    }, { timeout: 100, interval: 10 })
+    const firstHtml = first.srcdoc
+    const firstWindow = first.contentWindow
+
+    fireEvent.click(screen.getByRole('button', { name: /PlaygroundFileTree/ }))
+    fireEvent.click(screen.getByRole('button', { name: /PlaygroundEditor/ }))
+    expect(screen.getByTitle('Sample preview')).toBe(first)
+    expect(first.srcdoc).toBe(firstHtml)
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: firstWindow,
+        data: { source: 'sample', type: 'log', text: 'still listening' },
+      }))
+    })
+    expect(screen.getByText('still listening')).toBeInTheDocument()
+
+    fireEvent.click(panel)
+    expect(screen.queryByTitle('Sample preview')).not.toBeInTheDocument()
+
+    // Ensure the detached iframe's message listener is removed on unmount.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: firstWindow,
+        data: { source: 'sample', type: 'log', text: 'after panel unmount' },
+      }))
+    })
+    expect(mockState.consoleMessages.some(msg => msg.text === 'after panel unmount')).toBe(false)
+
+    fireEvent.click(panel)
+    const second = await screen.findByTitle('Sample preview') as HTMLIFrameElement
+    expect(second).not.toBe(first)
+    // Stay below the 150ms edit debounce so this asserts an immediate refill on remount.
+    await waitFor(() => {
+      expect(second).toHaveAttribute('sandbox', 'allow-scripts')
+      expect(second.srcdoc).toBe(firstHtml)
+    }, { timeout: 100, interval: 10 })
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: firstWindow,
+        data: { source: 'sample', type: 'log', text: 'stale frame' },
+      }))
+      window.dispatchEvent(new MessageEvent('message', {
+        source: second.contentWindow,
+        data: { source: 'sample', type: 'log', text: 'live frame' },
+      }))
+    })
+    expect(screen.queryByText('stale frame')).not.toBeInTheDocument()
+    expect(screen.getByText('live frame')).toBeInTheDocument()
+
+    expect(mockState.emitFileChange).toEqual(expect.any(Function))
+    act(() => {
+      mockState.emitFileChange!('/index.html', '<h1>Edited heading</h1>')
+    })
+    expect(second.srcdoc).toBe(firstHtml)
+
+    await waitFor(() => {
+      expect(second).toHaveAttribute('sandbox', 'allow-scripts')
+      expect(second.srcdoc).toContain('Edited heading')
+      expect(second.srcdoc).not.toBe(firstHtml)
+    })
   })
 })
