@@ -286,7 +286,8 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   const [messages, setMessages] = useState<ConsoleMessage[]>([])
   const filesRef = useRef(files)
   const activeRef = useRef('/index.html')
-  const lastHtmlRef = useRef<string | null>(null)
+  // The markup alone is not enough: a remounted panel is a new iframe with the same HTML.
+  const lastRenderRef = useRef<{ frame: HTMLIFrameElement, html: string } | null>(null)
 
   const { events, editor } = useMemo(() => {
     const events = new core.EventEmitter()
@@ -307,6 +308,12 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
     setFiles(filesRef.current)
   }), [events])
 
+  // PlaygroundPanel never clears its preview, so drop the detached iframe with the piece.
+  useEffect(() => {
+    if (!added.includes('panel'))
+      setFrame(null)
+  }, [added])
+
   useEffect(() => {
     if (!frame)
       return
@@ -322,14 +329,18 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   }, [frame])
 
   useEffect(() => {
-    if (!frame)
+    if (!frame) {
+      lastRenderRef.current = null
       return
+    }
     const nextHtml = buildPage(files)
-    if (nextHtml === lastHtmlRef.current)
+    const sameFrame = lastRenderRef.current?.frame === frame
+    if (sameFrame && lastRenderRef.current?.html === nextHtml)
       return
-    const delay = lastHtmlRef.current === null ? 0 : 150
+    // A new iframe has to be filled immediately. Debounce only edits on the iframe already showing.
+    const delay = sameFrame ? 150 : 0
     const timer = setTimeout(() => {
-      lastHtmlRef.current = nextHtml
+      lastRenderRef.current = { frame, html: nextHtml }
       frame.setAttribute('sandbox', 'allow-scripts')
       frame.srcdoc = nextHtml
     }, delay)
