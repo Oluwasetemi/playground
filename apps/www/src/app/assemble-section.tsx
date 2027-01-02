@@ -297,6 +297,8 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   const engine = useMemo(() => ({
     async mountEditor(container: HTMLElement) {
       await editor.initialize(container, { theme: 'light', wordWrap: 'on' })
+      // Flush pending debounced edits before reading filesRef so remounting keeps recent typing.
+      editor.flushPendingChanges()
       await editor.openFile(activeRef.current, filesRef.current[activeRef.current])
     },
     mountPreview: setFrame,
@@ -341,8 +343,11 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
     return {
       async openFile(path) {
         activeRef.current = path
-        if (document.querySelector('.assemble .cm-editor'))
+        if (document.querySelector('.assemble .cm-editor')) {
+          // Flush pending debounced edits before reading filesRef so re-selecting the active file keeps them.
+          editor.flushPendingChanges()
           await editor.openFile(path, filesRef.current[path])
+        }
       },
       clearConsole: () => setMessages([]),
       clearTerminal: () => {},

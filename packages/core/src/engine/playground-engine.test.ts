@@ -1,9 +1,11 @@
 import type { FileSystemTree, WebContainer } from '@webcontainer/api'
 import type { MockInstance } from 'vitest'
-import type { Template } from './types'
+import type { PlaygroundEvents, Template } from './types'
 import { WebContainer as MockedWebContainer } from '@webcontainer/api'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CodeMirrorEditor } from '../editor/CodeMirrorEditor'
 import { $isPlatformSupported } from '../state/stores'
+import { EventEmitter } from './EventEmitter'
 import { PlaygroundEngine } from './PlaygroundEngine'
 
 function makeTemplate(
@@ -416,5 +418,85 @@ describe('playgroundEngine', () => {
       vi.doUnmock('prettier/plugins/typescript')
       vi.doUnmock('prettier/plugins/html')
     }
+  })
+
+  it('preserves pending debounced edits when re-opening the active file in CodeMirrorEditor', async () => {
+    const events = new EventEmitter<PlaygroundEvents>()
+    const files: Record<string, string> = { '/style.css': 'body { color: red; }' }
+    events.on('file:change', (path, content) => {
+      files[path] = content
+    })
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const editor = new CodeMirrorEditor(events)
+    try {
+      await editor.initialize(container, { theme: 'light' })
+      await editor.openFile('/style.css', files['/style.css'])
+
+      // Edit without advancing past the 300ms debounce timer.
+      editor.setContent('body { color: blue; }')
+      expect(files['/style.css']).toBe('body { color: red; }')
+
+      editor.flushPendingChanges()
+      await editor.openFile('/style.css', files['/style.css'])
+      expect(editor.getContent()).toBe('body { color: blue; }')
+
+      // Even if a caller passes the edited content directly before flushing, openFile must keep the live state.
+      editor.setContent('body { color: green; }')
+      await editor.openFile('/style.css', 'body { color: green; }')
+      expect(editor.getContent()).toBe('body { color: green; }')
+    }
+    finally {
+      editor.destroy()
+      container.remove()
+    }
+  })
+
+  it('flushes pending edits and awaits in-flight writes before reading in PlaygroundEngine.openFile', async () => {
+    const { wc, files } = createInMemoryWebContainer()
+    let gateWrites = false
+    let releaseWrite: (() => void) | undefined
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve
+    })
+    vi.mocked(wc.fs.writeFile).mockImplementation(async (path: string, content: string | Uint8Array) => {
+      if (gateWrites && path === '/style.css')
+        await writeGate
+      files.set(path, typeof content === 'string' ? content : new TextDecoder().decode(content))
+    })
+
+    bootSpy.mockResolvedValue(wc)
+    const template = makeTemplate('flush-open', {
+      'style.css': { file: { contents: 'a { color: red; }' } },
+    }, {}, {}, '/style.css')
+
+    engine = new PlaygroundEngine()
+    await engine.initialize(template)
+    gateWrites = true
+
+    const internal = engine as unknown as {
+      events: EventEmitter<PlaygroundEvents>
+      editor: {
+        flushPendingChanges: () => void
+        openFile: (path: string, content: string) => Promise<void>
+      }
+    }
+    vi.spyOn(internal.editor, 'flushPendingChanges').mockImplementation(() => {
+      internal.events.emit('file:change', '/style.css', 'a { color: blue; }')
+    })
+    const openSpy = vi.spyOn(internal.editor, 'openFile').mockResolvedValue()
+
+    const openPromise = engine.openFile('/style.css')
+    await Promise.resolve()
+    // FS still has old content while the flushed write is in flight.
+    expect(files.get('/style.css')).toBe('a { color: red; }')
+    expect(openSpy).not.toHaveBeenCalled()
+
+    releaseWrite!()
+    await openPromise
+
+    expect(files.get('/style.css')).toBe('a { color: blue; }')
+    expect(openSpy).toHaveBeenCalledWith('/style.css', 'a { color: blue; }')
   })
 })

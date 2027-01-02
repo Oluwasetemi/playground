@@ -47,6 +47,7 @@ export class PlaygroundEngine {
   private editorContainer: HTMLElement | null = null
   private editorInitialized: boolean = false
   private eventHandlersAttached: boolean = false
+  private pendingWrites = new Map<string, Promise<void>>()
   private pendingSnapshotRestore: PlaygroundSnapshot | null = null
   private currentLineNumbers: boolean
 
@@ -252,6 +253,13 @@ export class PlaygroundEngine {
   async openFile(path: string): Promise<void> {
     if (!this.filesystemManager) {
       throw new Error('Filesystem not initialized')
+    }
+
+    // Flush any pending debounced edit and wait for its write before reading back from FS.
+    this.editor.flushPendingChanges()
+    const pendingWrite = this.pendingWrites.get(path)
+    if (pendingWrite) {
+      await pendingWrite
     }
 
     const content = await this.filesystemManager.readFile(path)
@@ -684,6 +692,7 @@ export class PlaygroundEngine {
 
     this.events.removeAllListeners()
     this.eventHandlersAttached = false
+    this.pendingWrites.clear()
 
     this.filesystemManager = null
     this.preview = null
@@ -828,14 +837,18 @@ export class PlaygroundEngine {
       return
     this.eventHandlersAttached = true
 
-    this.events.on('file:change', async (path, content) => {
+    this.events.on('file:change', (path, content) => {
       if (path && !path.endsWith('/')) {
-        try {
-          await this.updateFile(path, content)
-        }
-        catch (error) {
-          console.error('Failed to update file:', error)
-        }
+        const write = this.updateFile(path, content)
+          .catch((error) => {
+            console.error('Failed to update file:', error)
+          })
+          .finally(() => {
+            if (this.pendingWrites.get(path) === write) {
+              this.pendingWrites.delete(path)
+            }
+          })
+        this.pendingWrites.set(path, write)
       }
     })
   }
