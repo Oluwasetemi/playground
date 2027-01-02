@@ -1,0 +1,20 @@
+[build]
+  # pnpm --filter works whether Netlify executes from the repo root or apps/www.
+  command = "pnpm --filter www run build"
+  # Paths in netlify.toml are resolved relative to the base directory (repo root),
+  # not the package directory (apps/www).
+  publish = "apps/www/.next"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_PUBLIC_SITE_URL = "https://playground.oluwasetemi.dev"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# WebContainers require cross-origin isolation on the host page.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin"
+    Cross-Origin-Embedder-Policy = "require-corp"
