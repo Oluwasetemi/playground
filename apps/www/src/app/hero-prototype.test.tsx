@@ -56,12 +56,13 @@ vi.mock('@setemiojo/playground-react', async () => {
         consoleMessages: Array<{ type: string, text: string, timestamp: number }>
       } | null
       const ref = React.useRef<HTMLIFrameElement>(null)
+      const engine = volatile?.engine
       React.useEffect(() => {
-        if (ref.current && volatile) {
+        if (ref.current && engine) {
           mockState.fakeFrame = ref.current
-          volatile.engine.mountPreview(ref.current)
+          engine.mountPreview(ref.current)
         }
-      }, [volatile])
+      }, [engine])
       mockState.consoleMessages = volatile?.consoleMessages ?? []
       return (
         <div>
@@ -166,6 +167,7 @@ describe('heroPrototype and AssembleSection', () => {
     fireEvent.click(panel)
 
     const first = await screen.findByTitle('Sample preview') as HTMLIFrameElement
+    // Stay below the 150ms edit debounce so this asserts an immediate initial fill.
     await waitFor(() => {
       expect(first).toHaveAttribute('sandbox', 'allow-scripts')
       expect(first.srcdoc).toContain('Hello there')
@@ -189,9 +191,19 @@ describe('heroPrototype and AssembleSection', () => {
     fireEvent.click(panel)
     expect(screen.queryByTitle('Sample preview')).not.toBeInTheDocument()
 
+    // Ensure the detached iframe's message listener is removed on unmount.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: firstWindow,
+        data: { source: 'sample', type: 'log', text: 'after panel unmount' },
+      }))
+    })
+    expect(mockState.consoleMessages.some(msg => msg.text === 'after panel unmount')).toBe(false)
+
     fireEvent.click(panel)
     const second = await screen.findByTitle('Sample preview') as HTMLIFrameElement
     expect(second).not.toBe(first)
+    // Stay below the 150ms edit debounce so this asserts an immediate refill on remount.
     await waitFor(() => {
       expect(second).toHaveAttribute('sandbox', 'allow-scripts')
       expect(second.srcdoc).toBe(firstHtml)
@@ -216,11 +228,10 @@ describe('heroPrototype and AssembleSection', () => {
     })
     expect(second.srcdoc).toBe(firstHtml)
 
-    await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 200))
+    await waitFor(() => {
+      expect(second).toHaveAttribute('sandbox', 'allow-scripts')
+      expect(second.srcdoc).toContain('Edited heading')
+      expect(second.srcdoc).not.toBe(firstHtml)
     })
-    expect(second).toHaveAttribute('sandbox', 'allow-scripts')
-    expect(second.srcdoc).toContain('Edited heading')
-    expect(second.srcdoc).not.toBe(firstHtml)
   })
 })

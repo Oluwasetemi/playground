@@ -286,8 +286,6 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   const [messages, setMessages] = useState<ConsoleMessage[]>([])
   const filesRef = useRef(files)
   const activeRef = useRef('/index.html')
-  // The markup alone is not enough: a remounted panel is a new iframe with the same HTML.
-  const lastRenderRef = useRef<{ frame: HTMLIFrameElement, html: string } | null>(null)
 
   const { events, editor } = useMemo(() => {
     const events = new core.EventEmitter()
@@ -329,18 +327,14 @@ function Pieces({ kit, added }: { kit: Kit, added: PieceId[] }) {
   }, [frame])
 
   useEffect(() => {
-    if (!frame) {
-      lastRenderRef.current = null
+    if (!frame)
       return
-    }
     const nextHtml = buildPage(files)
-    const sameFrame = lastRenderRef.current?.frame === frame
-    if (sameFrame && lastRenderRef.current?.html === nextHtml)
+    if (frame.srcdoc === nextHtml)
       return
     // A new iframe has to be filled immediately. Debounce only edits on the iframe already showing.
-    const delay = sameFrame ? 150 : 0
+    const delay = frame.srcdoc ? 150 : 0
     const timer = setTimeout(() => {
-      lastRenderRef.current = { frame, html: nextHtml }
       frame.setAttribute('sandbox', 'allow-scripts')
       frame.srcdoc = nextHtml
     }, delay)
